@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -15,6 +14,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import BottomNavBar from '../components/BottomNavBar';
+import {
+  POSYANDU_KADER,
+  formatTanggalLahirDisplay,
+  hitungUmurBulan,
+  usePosyandu,
+} from '../context/PosyanduContext';
 
 // Token warna diambil dari frame Figma PPTI_Kader (node-id=1:160)
 const COLORS = {
@@ -38,65 +44,13 @@ const COLORS = {
   shadowTeal: '#0F8B8D',
 };
 
-const POSYANDU_KADER = {
-  id_posyandu: 1,
-  nama_posyandu: 'Posyandu Banjar Sesandan Kaja',
-  banjar: 'Banjar Sesandan Kaja',
-};
-
-const INITIAL_BALITA_LIST = [];
-
-function hitungUmurBulan(tanggalLahir) {
-  const parts = String(tanggalLahir || '').split('-').map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return 0;
-  const [tahun, bulan, hari] = parts;
-  const lahir = new Date(tahun, bulan - 1, hari);
-  const sekarang = new Date();
-  let totalBulan =
-    (sekarang.getFullYear() - lahir.getFullYear()) * 12 +
-    (sekarang.getMonth() - lahir.getMonth());
-  if (sekarang.getDate() < lahir.getDate()) {
-    totalBulan -= 1;
-  }
-  return Math.max(0, totalBulan);
-}
-
-function formatTanggalLahirDisplay(tanggalLahir) {
-  const parts = String(tanggalLahir || '').split('-').map(Number);
-  if (parts.length !== 3 || parts.some(Number.isNaN)) return tanggalLahir;
-  const bulanNama = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
-  ];
-  const [tahun, bulan, hari] = parts;
-  return `${hari} ${bulanNama[(bulan - 1) % 12]} ${tahun}`;
-}
-
 export default function DataBalita({ navigation }) {
-  const [balitaList, setBalitaList] = useState(INITIAL_BALITA_LIST);
+  const { balitaList } = usePosyandu();
   const [searchQuery, setSearchQuery] = useState('');
   const [genderFilter, setGenderFilter] = useState('ALL'); // 'ALL' | 'L' | 'P'
   const [ageFilter, setAgeFilter] = useState('ALL'); // 'ALL' | '0-12' | '13-24' | '25-60'
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [selectedBalita, setSelectedBalita] = useState(null);
-
-  // State untuk Modal Form Pendaftaran Balita Baru (Meja 1, proses 2.0 / F-03 / U-03)
-  const [formModalVisible, setFormModalVisible] = useState(false);
-  const [namaBalitaInput, setNamaBalitaInput] = useState('');
-  const [tanggalLahirInput, setTanggalLahirInput] = useState('');
-  const [jenisKelaminInput, setJenisKelaminInput] = useState('');
-  const [namaOrtuInput, setNamaOrtuInput] = useState('');
-  const [formError, setFormError] = useState('');
 
   const filteredBalita = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -130,75 +84,8 @@ export default function DataBalita({ navigation }) {
     Alert.alert(fallbackTitle, fallbackMessage);
   };
 
-  const resetFormPendaftaran = () => {
-    setNamaBalitaInput('');
-    setTanggalLahirInput('');
-    setJenisKelaminInput('');
-    setNamaOrtuInput('');
-    setFormError('');
-  };
-
   const handleOpenFormPendaftaran = () => {
-    resetFormPendaftaran();
-    setFormModalVisible(true);
-  };
-
-  const handleSimpanBalita = () => {
-    const nama = namaBalitaInput.trim();
-    const tgl = tanggalLahirInput.trim();
-    const jk = jenisKelaminInput;
-    const ortu = namaOrtuInput.trim();
-
-    if (!nama || !tgl || !jk || !ortu) {
-      setFormError('Semua kolom bertanda (*) wajib diisi sebelum menyimpan.');
-      return;
-    }
-
-    // Mendukung format YYYY-MM-DD atau DD/MM/YYYY sesuai mockup PDF
-    let normalizedDate = tgl;
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(tgl)) {
-      const [dd, mm, yyyy] = tgl.split('/');
-      normalizedDate = `${yyyy}-${mm}-${dd}`;
-    }
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
-      setFormError(
-        'Format tanggal lahir gunakan DD/MM/YYYY atau YYYY-MM-DD (contoh: 15/08/2025).'
-      );
-      return;
-    }
-
-    const [y, m, d] = normalizedDate.split('-').map(Number);
-    const parsedDate = new Date(y, m - 1, d);
-    if (
-      parsedDate.getFullYear() !== y ||
-      parsedDate.getMonth() !== m - 1 ||
-      parsedDate.getDate() !== d ||
-      parsedDate > new Date()
-    ) {
-      setFormError('Tanggal lahir tidak valid atau melebihi tanggal hari ini.');
-      return;
-    }
-
-    const nextId =
-      balitaList.reduce((max, item) => Math.max(max, item.id_balita), 0) + 1;
-    const newBalita = {
-      id_balita: nextId,
-      id_posyandu: POSYANDU_KADER.id_posyandu,
-      nama_balita: nama,
-      tanggal_lahir: normalizedDate,
-      jenis_kelamin: jk,
-      nama_orang_tua: ortu,
-      nama_posyandu: POSYANDU_KADER.banjar,
-    };
-
-    setBalitaList((prev) => [newBalita, ...prev]);
-    setFormModalVisible(false);
-    resetFormPendaftaran();
-    Alert.alert(
-      'Berhasil Disimpan',
-      `${nama} telah terdaftar di ${POSYANDU_KADER.nama_posyandu}.`
-    );
+    navigation.navigate('FormDaftar');
   };
 
   const handleResetFilters = () => {
@@ -413,93 +300,91 @@ export default function DataBalita({ navigation }) {
               </Text>
             </TouchableOpacity>
           </View>
-        ) : null}
+        ) : (
+          <View style={styles.balitaListWrapper}>
+            {filteredBalita.map((item) => {
+              const isMale = item.jenis_kelamin === 'L';
+              return (
+                <TouchableOpacity
+                  key={item.id_balita}
+                  style={styles.balitaCard}
+                  onPress={() => setSelectedBalita(item)}
+                  activeOpacity={0.8}
+                >
+                  <View
+                    style={[
+                      styles.balitaAvatar,
+                      isMale
+                        ? styles.balitaAvatarMale
+                        : styles.balitaAvatarFemale,
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name="baby-face-outline"
+                      size={22}
+                      color={isMale ? COLORS.primary : COLORS.femaleText}
+                    />
+                  </View>
+
+                  <View style={styles.balitaInfo}>
+                    <Text style={styles.balitaName} numberOfLines={1}>
+                      {item.nama_balita}
+                    </Text>
+                    <View style={styles.balitaTagRow}>
+                      <View
+                        style={[
+                          styles.jkChip,
+                          isMale ? styles.jkChipMale : styles.jkChipFemale,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.jkChipText,
+                            isMale
+                              ? styles.jkChipTextMale
+                              : styles.jkChipTextFemale,
+                          ]}
+                        >
+                          {isMale ? 'L' : 'P'}
+                        </Text>
+                      </View>
+                      <Text style={styles.balitaAgeText}>
+                        {hitungUmurBulan(item.tanggal_lahir)} bln •{' '}
+                        {formatTanggalLahirDisplay(item.tanggal_lahir)}
+                      </Text>
+                    </View>
+                    <Text style={styles.balitaParentText} numberOfLines={1}>
+                      Ortu: {item.nama_orang_tua}
+                    </Text>
+                  </View>
+
+                  <View style={styles.balitaRight}>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={COLORS.textMuted}
+                    />
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+
+            <TouchableOpacity
+              style={[styles.primaryButton, styles.listBottomCta]}
+              onPress={handleOpenFormPendaftaran}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="person-add-outline" size={18} color="#FFFFFF" />
+              <Text style={styles.primaryButtonText}>
+                Daftarkan Balita Baru
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </ScrollView>
 
       {/* Bottom Navigation Bar (Figma node 1:3257 — Tab aktif: Balita) */}
-      <SafeAreaView edges={['bottom']} style={styles.bottomNavSafeArea}>
-        <View style={styles.bottomNav}>
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={() =>
-              navigateSafely(
-                ['Beranda'],
-                'Beranda',
-                'Kembali ke layar Beranda Kader.'
-              )
-            }
-            activeOpacity={0.75}
-          >
-            <Ionicons name="home-outline" size={20} color={COLORS.textNav} />
-            <Text style={styles.navLabel}>Beranda</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={() => {}}
-            activeOpacity={0.75}
-          >
-            <MaterialCommunityIcons
-              name="baby-face-outline"
-              size={21}
-              color={COLORS.primary}
-            />
-            <Text style={[styles.navLabel, styles.navLabelActive]}>Balita</Text>
-          </TouchableOpacity>
-
-          <View style={styles.navCenterWrapper}>
-            <TouchableOpacity
-              style={styles.navCenterFab}
-              onPress={() =>
-                navigateSafely(
-                  ['CatatKunjungan', 'Catat'],
-                  'Catat Kunjungan',
-                  'Membuka form Catat Kunjungan Hari Ini.'
-                )
-              }
-              activeOpacity={0.85}
-              accessibilityLabel="Catat Pemeriksaan"
-            >
-              <Ionicons name="add" size={26} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.navCenterLabel}>Catat</Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={() =>
-              navigateSafely(
-                ['GrafikKMS', 'Grafik'],
-                'Grafik KMS',
-                'Membuka halaman Grafik KMS Balita.'
-              )
-            }
-            activeOpacity={0.75}
-          >
-            <MaterialCommunityIcons
-              name="chart-areaspline"
-              size={21}
-              color={COLORS.textNav}
-            />
-            <Text style={styles.navLabel}>Grafik</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={() =>
-              navigateSafely(
-                ['Akun', 'AkunScreen'],
-                'Akun',
-                `Kader Posyandu — ${POSYANDU_KADER.nama_posyandu}.`
-              )
-            }
-            activeOpacity={0.75}
-          >
-            <Ionicons name="person-outline" size={20} color={COLORS.textNav} />
-            <Text style={styles.navLabel}>Akun</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      <BottomNavBar activeTab="Balita" />
 
       {/* Modal Filter Kategori Balita */}
       <Modal
@@ -658,12 +543,7 @@ export default function DataBalita({ navigation }) {
                   onPress={() => {
                     const target = selectedBalita;
                     setSelectedBalita(null);
-                    navigateSafely(
-                      ['GrafikKMS', 'Grafik'],
-                      'Grafik KMS Balita',
-                      `Membuka grafik KMS untuk ${target.nama_balita}.`,
-                      { balita: target }
-                    );
+                    navigation.navigate('GrafikKMS', { balita: target });
                   }}
                 >
                   <Text style={styles.modalGhostBtnText}>Grafik KMS</Text>
@@ -673,12 +553,7 @@ export default function DataBalita({ navigation }) {
                   onPress={() => {
                     const target = selectedBalita;
                     setSelectedBalita(null);
-                    navigateSafely(
-                      ['CatatKunjungan', 'Catat'],
-                      'Catat Kunjungan',
-                      `Membuka pencatatan kunjungan untuk ${target.nama_balita}.`,
-                      { balita: target }
-                    );
+                    navigation.navigate('PencatatanKunjungan', { balita: target });
                   }}
                 >
                   <Text style={styles.modalPrimaryBtnText}>
@@ -691,176 +566,6 @@ export default function DataBalita({ navigation }) {
         </Pressable>
       </Modal>
 
-      {/* Modal Form Pendaftaran Balita Baru (Meja 1 — F-03 / U-03) */}
-      <Modal
-        visible={formModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setFormModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalBackdrop}
-        >
-          <View style={styles.formModalCard}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.formTag}>Meja 1: Pendaftaran</Text>
-                <Text style={styles.modalTitle}>Form Pendaftaran Balita Baru</Text>
-              </View>
-              <TouchableOpacity onPress={() => setFormModalVisible(false)}>
-                <Ionicons name="close" size={22} color={COLORS.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              <View style={styles.formInfoBox}>
-                <Ionicons
-                  name="information-circle-outline"
-                  size={18}
-                  color={COLORS.primary}
-                />
-                <Text style={styles.formInfoText}>
-                  Lengkapi identitas dasar balita untuk memulai pemantauan
-                  tumbuh kembang KMS.
-                </Text>
-              </View>
-
-              {formError ? (
-                <View style={styles.formErrorBox}>
-                  <Text style={styles.formErrorText}>{formError}</Text>
-                </View>
-              ) : null}
-
-              <Text style={styles.inputLabel}>Nama Lengkap Balita *</Text>
-              <TextInput
-                style={styles.textField}
-                placeholder="Masukkan nama lengkap balita"
-                placeholderTextColor={COLORS.textMuted}
-                value={namaBalitaInput}
-                onChangeText={setNamaBalitaInput}
-              />
-
-              <Text style={styles.inputLabel}>Tanggal Lahir *</Text>
-              <View style={styles.dateFieldWrapper}>
-                <TextInput
-                  style={styles.dateTextField}
-                  placeholder="DD/MM/YYYY (mis. 15/08/2025)"
-                  placeholderTextColor={COLORS.textMuted}
-                  value={tanggalLahirInput}
-                  onChangeText={setTanggalLahirInput}
-                />
-                <Ionicons
-                  name="calendar-outline"
-                  size={18}
-                  color={COLORS.textMuted}
-                />
-              </View>
-
-              <Text style={styles.inputLabel}>Jenis Kelamin *</Text>
-              <View style={styles.genderSelectRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.genderSelectBtn,
-                    jenisKelaminInput === 'L' && styles.genderSelectBtnActive,
-                  ]}
-                  onPress={() => setJenisKelaminInput('L')}
-                >
-                  <Ionicons
-                    name="male"
-                    size={16}
-                    color={
-                      jenisKelaminInput === 'L' ? '#FFFFFF' : COLORS.primary
-                    }
-                  />
-                  <Text
-                    style={[
-                      styles.genderSelectText,
-                      jenisKelaminInput === 'L' &&
-                        styles.genderSelectTextActive,
-                    ]}
-                  >
-                    Laki-laki (L)
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.genderSelectBtn,
-                    jenisKelaminInput === 'P' && styles.genderSelectBtnActive,
-                  ]}
-                  onPress={() => setJenisKelaminInput('P')}
-                >
-                  <Ionicons
-                    name="female"
-                    size={16}
-                    color={
-                      jenisKelaminInput === 'P' ? '#FFFFFF' : COLORS.primary
-                    }
-                  />
-                  <Text
-                    style={[
-                      styles.genderSelectText,
-                      jenisKelaminInput === 'P' &&
-                        styles.genderSelectTextActive,
-                    ]}
-                  >
-                    Perempuan (P)
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <Text style={styles.inputLabel}>Nama Orang Tua / Wali *</Text>
-              <TextInput
-                style={styles.textField}
-                placeholder="Masukkan nama ibu atau ayah kandung"
-                placeholderTextColor={COLORS.textMuted}
-                value={namaOrtuInput}
-                onChangeText={setNamaOrtuInput}
-              />
-
-              <Text style={styles.inputLabel}>
-                Posyandu Terdaftar (Otomatis)
-              </Text>
-              <View style={styles.lockedField}>
-                <Text style={styles.lockedFieldText}>
-                  {POSYANDU_KADER.nama_posyandu}
-                </Text>
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={16}
-                  color={COLORS.textMuted}
-                />
-              </View>
-              <Text style={styles.lockedHelper}>
-                Terkunci otomatis sesuai lokasi tugas kader saat ini.
-              </Text>
-
-              <View style={styles.formBtnStack}>
-                <TouchableOpacity
-                  style={styles.primaryButton}
-                  onPress={handleSimpanBalita}
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                  <Text style={styles.primaryButtonText}>
-                    Simpan Data Balita
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.cancelFormBtn}
-                  onPress={() => setFormModalVisible(false)}
-                >
-                  <Text style={styles.cancelFormText}>Batal</Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -1385,84 +1090,6 @@ const styles = StyleSheet.create({
   },
   listBottomCta: {
     marginTop: 6,
-  },
-  bottomNavSafeArea: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.borderSubtle,
-    ...Platform.select({
-      ios: {
-        shadowColor: COLORS.primary,
-        shadowOffset: { width: 0, height: -2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 12,
-      },
-      android: {
-        elevation: 8,
-      },
-      default: {},
-    }),
-  },
-  bottomNav: {
-    height: 72,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 8,
-    backgroundColor: COLORS.surfaceSubtle,
-  },
-  navItem: {
-    width: 58,
-    height: 54,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  navLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 14,
-    color: COLORS.textNav,
-  },
-  navLabelActive: {
-    color: COLORS.primary,
-    fontWeight: '600',
-  },
-  navCenterWrapper: {
-    width: 64,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    height: 72,
-    paddingBottom: 10,
-  },
-  navCenterFab: {
-    position: 'absolute',
-    top: -18,
-    width: 56,
-    height: 56,
-    borderRadius: 9999,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Platform.select({
-      ios: {
-        shadowColor: COLORS.primary,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 6,
-      },
-      default: {},
-    }),
-  },
-  navCenterLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 14,
-    color: COLORS.textNav,
   },
   modalBackdrop: {
     flex: 1,

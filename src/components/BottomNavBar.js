@@ -52,20 +52,12 @@ export default function BottomNavBar({ activeTab = 'Beranda' }) {
 
   const handlePressCatat = () => {
     if (activeTab === 'Catat') return;
-    navigateIfRegistered(
-      ['CatatKunjungan', 'Catat'],
-      'Catat Kunjungan',
-      'Halaman Catat Kunjungan belum dibuat. Lanjutkan ke pembuatan layar Catat Kunjungan untuk mengaktifkannya.'
-    );
+    navigation.navigate('PencatatanKunjungan');
   };
 
   const handlePressGrafik = () => {
     if (activeTab === 'Grafik') return;
-    navigateIfRegistered(
-      ['GrafikKMS', 'Grafik'],
-      'Grafik KMS',
-      'Halaman Grafik KMS belum dibuat. Lanjutkan ke pembuatan layar Grafik KMS untuk mengaktifkannya.'
-    );
+    navigation.navigate('GrafikKMS');
   };
 
   const handlePressAkun = () => {

@@ -13,6 +13,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import BottomNavBar from '../components/BottomNavBar';
+import {
+  formatTanggalIndonesia,
+  usePosyandu,
+} from '../context/PosyanduContext';
 
 const COLORS = {
   background: '#FFFFFF',
@@ -33,32 +38,54 @@ const COLORS = {
 
 const TARGET_BALITA_POSYANDU = 24;
 
-const INITIAL_KUNJUNGAN_HARI_INI = [];
+const SAMPLE_KUNJUNGAN_HARI_INI = [
+  {
+    id_kunjungan: 'demo-1',
+    id_balita: 1,
+    nama_balita: 'Ni Putu Ayumi Lestari',
+    nama_orang_tua: 'Ni Luh Sari Dewi',
+    jenis_kelamin: 'P',
+    umur_bulan: 19,
+    hadir: 1,
+    waktu_catat: '09:15',
+    berat_badan: 9.9,
+    tinggi_badan: 78.9,
+    lingkar_kepala: 46.0,
+    lingkar_lengan: 14.8,
+    perlu_perhatian: false,
+    catatan: 'Pertumbuhan baik dan sesuai pita hijau KMS.',
+  },
+  {
+    id_kunjungan: 'demo-2',
+    id_balita: 2,
+    nama_balita: 'I Made Bagus Mahendra',
+    nama_orang_tua: 'I Wayan Adi Putra',
+    jenis_kelamin: 'L',
+    umur_bulan: 12,
+    hadir: 1,
+    waktu_catat: '09:30',
+    berat_badan: 8.3,
+    tinggi_badan: 73.0,
+    lingkar_kepala: 44.9,
+    lingkar_lengan: 13.3,
+    perlu_perhatian: true,
+    catatan: 'Perlu pemantauan berat badan di Meja 5 dan PMT pemulihan.',
+  },
+];
 
-const NOTIFIKASI_DUMMY = [];
-
-function formatTanggalIndonesia(date) {
-  const hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-  const bulan = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ];
-  return `${hari[date.getDay()]}, ${date.getDate()} ${bulan[date.getMonth()]} ${date.getFullYear()}`;
-}
+const NOTIFIKASI_DUMMY = [
+  {
+    id: 'n1',
+    judul: 'Jadwal Posyandu Hari Ini Aktif',
+    deskripsi: 'Pelayanan Meja 1 - Meja 5 di Poskesdes Sesandan sedang berlangsung.',
+    waktu: 'Baru saja',
+  },
+];
 
 export default function Beranda({ navigation, route }) {
   const namaKader = route?.params?.namaLengkap || 'Rado';
-  const [kunjunganList, setKunjunganList] = useState(INITIAL_KUNJUNGAN_HARI_INI);
+  const { kunjunganHariIni, setKunjunganHariIni } = usePosyandu();
+  const kunjunganList = kunjunganHariIni;
   const [hasUnreadNotif, setHasUnreadNotif] = useState(true);
   const [notifModalVisible, setNotifModalVisible] = useState(false);
   const [selectedKunjungan, setSelectedKunjungan] = useState(null);
@@ -97,38 +124,19 @@ export default function Beranda({ navigation, route }) {
   };
 
   const handleOpenCatatKunjungan = () => {
-    navigateSafely(
-      ['CatatKunjungan', 'Catat'],
-      'Catat Kunjungan Hari Ini',
-      'Membuka form Catat Kunjungan (Langkah 1: Kehadiran & Langkah 2: Pengukuran Fisik).'
-    );
+    navigation.navigate('PencatatanKunjungan');
   };
 
   const handleOpenDaftarBalita = () => {
-    navigateSafely(
-      ['FormPendaftaranBalita', 'DataBalita', 'Balita'],
-      'Daftarkan Balita',
-      'Membuka Form Pendaftaran Balita Baru (Meja 1).'
-    );
+    navigation.navigate('FormDaftar');
   };
 
   const handleOpenBalitaList = () => {
-    navigateSafely(
-      ['DataBalita', 'Balita'],
-      'Data Balita',
-      'Membuka daftar balita terdaftar pada posyandu.'
-    );
+    navigation.navigate('DataBalita');
   };
 
   const handleOpenGrafikKMS = (balita = null) => {
-    navigateSafely(
-      ['GrafikKMS', 'Grafik'],
-      'Grafik KMS Balita',
-      balita
-        ? `Membuka grafik pertumbuhan KMS untuk ${balita.nama_balita}.`
-        : 'Membuka layar Grafik KMS untuk memantau riwayat pertumbuhan balita.',
-      balita ? { balita } : undefined
-    );
+    navigation.navigate('GrafikKMS', balita ? { balita } : undefined);
   };
 
   const handleOpenAkun = () => {
@@ -145,8 +153,8 @@ export default function Beranda({ navigation, route }) {
   };
 
   const handleToggleEmptyDemo = () => {
-    setKunjunganList((prev) =>
-      prev.length > 0 ? [] : INITIAL_KUNJUNGAN_HARI_INI
+    setKunjunganHariIni((prev) =>
+      prev.length > 0 ? [] : SAMPLE_KUNJUNGAN_HARI_INI
     );
   };
 
@@ -490,69 +498,7 @@ export default function Beranda({ navigation, route }) {
         </View>
       </ScrollView>
 
-      <SafeAreaView edges={['bottom']} style={styles.bottomNavSafeArea}>
-        <View style={styles.bottomNav}>
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={() => {}}
-            activeOpacity={0.75}
-          >
-            <Ionicons name="home-outline" size={20} color={COLORS.primary} />
-            <Text style={[styles.navLabel, styles.navLabelActive]}>Beranda</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={handleOpenBalitaList}
-            activeOpacity={0.75}
-          >
-            <MaterialCommunityIcons
-              name="baby-face-outline"
-              size={21}
-              color={COLORS.textSecondary}
-            />
-            <Text style={styles.navLabel}>Balita</Text>
-          </TouchableOpacity>
-
-          <View style={styles.navCenterWrapper}>
-            <TouchableOpacity
-              style={styles.navCenterFab}
-              onPress={handleOpenCatatKunjungan}
-              activeOpacity={0.85}
-              accessibilityLabel="Catat Pemeriksaan"
-            >
-              <Ionicons name="add" size={26} color="#FFFFFF" />
-            </TouchableOpacity>
-            <Text style={styles.navCenterLabel}>Catat</Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={() => handleOpenGrafikKMS(null)}
-            activeOpacity={0.75}
-          >
-            <MaterialCommunityIcons
-              name="chart-areaspline"
-              size={21}
-              color={COLORS.textSecondary}
-            />
-            <Text style={styles.navLabel}>Grafik</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.navItem}
-            onPress={handleOpenAkun}
-            activeOpacity={0.75}
-          >
-            <Ionicons
-              name="person-outline"
-              size={20}
-              color={COLORS.textSecondary}
-            />
-            <Text style={styles.navLabel}>Akun</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      <BottomNavBar activeTab="Beranda" />
 
       <Modal
         visible={notifModalVisible}
@@ -1126,84 +1072,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '400',
     lineHeight: 22,
-    color: COLORS.textSecondary,
-  },
-  bottomNavSafeArea: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.borderSubtle,
-    ...Platform.select({
-      ios: {
-        shadowColor: COLORS.primary,
-        shadowOffset: { width: 0, height: -2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 12,
-      },
-      android: {
-        elevation: 8,
-      },
-      default: {},
-    }),
-  },
-  bottomNav: {
-    height: 72,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 8,
-    backgroundColor: COLORS.surfaceSubtle,
-  },
-  navItem: {
-    width: 58,
-    height: 54,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  navLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 14,
-    color: COLORS.textSecondary,
-  },
-  navLabelActive: {
-    color: COLORS.primary,
-    fontWeight: '600',
-  },
-  navCenterWrapper: {
-    width: 64,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    height: 72,
-    paddingBottom: 10,
-  },
-  navCenterFab: {
-    position: 'absolute',
-    top: -18,
-    width: 56,
-    height: 56,
-    borderRadius: 9999,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Platform.select({
-      ios: {
-        shadowColor: COLORS.primary,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 6,
-      },
-      default: {},
-    }),
-  },
-  navCenterLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 14,
     color: COLORS.textSecondary,
   },
   modalBackdrop: {
