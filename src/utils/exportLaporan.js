@@ -91,7 +91,7 @@ function extractPMT(imunisasiList = []) {
   return pmt ? 'Ya' : 'Tidak';
 }
 
-// ---------- Styling Excel (xlsx-js-style) ----------
+// ---------- Styling Excel (xlsx-js-style — strictly 6-digit hex RGB tanpa '#') ----------
 
 const CELL_BORDER = {
   top: { style: 'thin', color: { rgb: 'CBD5E1' } },
@@ -111,6 +111,7 @@ const TITLE_STYLE = {
   font: { name: 'Calibri', sz: 14, bold: true, color: { rgb: 'FFFFFF' } },
   fill: { patternType: 'solid', fgColor: { rgb: '006768' } },
   alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+  border: HEADER_BORDER,
 };
 
 const SUBTITLE_STYLE = {
@@ -118,7 +119,10 @@ const SUBTITLE_STYLE = {
   fill: { patternType: 'solid', fgColor: { rgb: 'E6F4F1' } },
   alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
   border: {
+    top: { style: 'thin', color: { rgb: 'A7D7D0' } },
     bottom: { style: 'thin', color: { rgb: 'A7D7D0' } },
+    left: { style: 'thin', color: { rgb: 'A7D7D0' } },
+    right: { style: 'thin', color: { rgb: 'A7D7D0' } },
   },
 };
 
@@ -135,7 +139,7 @@ function buildDataCellStyle({
   bold = false,
   statusCategory = null,
 }) {
-  let fgColor = zebra ? 'F8FAFC' : 'FFFFFF';
+  let fgColor = zebra ? 'F4FAF9' : 'FFFFFF';
   let fontColor = '121C2A';
   let isBold = bold;
 
@@ -187,7 +191,7 @@ function computeAutoCols(aoa, startRow = 0, minWch = 8, maxWch = 44) {
       if (val === null || val === undefined) continue;
       const lines = String(val).split('\n');
       const maxLine = Math.max(...lines.map((l) => l.length));
-      // Tambah margin ekstra +4 karakter agar teks seperti "Gizi Baik (Normal)" tidak terpotong
+      // Tambah margin ekstra +4 karakter agar teks tidak terpotong di Microsoft Excel
       const needed = maxLine + 4;
       if (needed > widths[c]) {
         widths[c] = Math.min(needed, maxWch);
@@ -228,7 +232,7 @@ function applyStyledTableSheet(
       for (let c = 0; c < colCount; c += 1) {
         setCellStyle(ws, 1, c, SUBTITLE_STYLE);
       }
-      rowsConfig[1] = { hpt: 21 };
+      rowsConfig[1] = { hpt: 22 };
     }
   }
 
@@ -282,35 +286,47 @@ function applyStyledTableSheet(
   ws['!rows'] = rowsConfig;
 }
 
-async function saveBase64WorkbookAndShare(workbook, fileName, dialogTitle) {
+async function writeBase64ToCacheAndShare({
+  base64,
+  fileName,
+  mimeType,
+  UTI,
+  dialogTitle,
+}) {
   const isAvailable = await Sharing.isAvailableAsync();
   if (!isAvailable) {
     throw new Error('Fitur berbagi file tidak tersedia pada perangkat ini.');
   }
 
-  const base64 = XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
   const file = new File(Paths.cache, fileName);
   if (file.exists) {
     try {
       file.delete();
     } catch {
-      // Abaikan jika gagal hapus cache lama, lanjutkan overwrite
+      // Lanjutkan overwrite jika file cache lama terkunci
     }
   }
+
   await file.write(base64, { encoding: 'base64' });
 
+  if (!file.exists || (typeof file.size === 'number' && file.size <= 0)) {
+    throw new Error(
+      `File ${fileName} kosong atau gagal disimpan ke penyimpanan sementara.`
+    );
+  }
+
   await Sharing.shareAsync(file.uri, {
-    mimeType: XLSX_MIME,
+    mimeType,
     dialogTitle: dialogTitle || fileName,
-    UTI: XLSX_UTI,
+    UTI,
   });
 
   return file.uri;
 }
 
-// ---------- Fungsi 1: Ekspor Rekap Lengkap (.xlsx) 3 Sheet ----------
+// ---------- Builder Workbook Excel (Pure Functions untuk Ekspor & Uji) ----------
 
-export async function exportRekapExcel({
+export function buildRekapWorkbook({
   rows = [],
   bulan = 'Semua',
   tahun = '2026',
@@ -319,12 +335,6 @@ export async function exportRekapExcel({
   statusLaporan = 'Draf',
   namaPoskesdes = 'Poskesdes Sesandan, Tabanan, Bali',
 }) {
-  if (!rows || rows.length === 0) {
-    throw new Error(
-      'Tidak ada data pengukuran pada periode ini untuk diekspor.'
-    );
-  }
-
   const hadirCount = rows.filter((r) => r.hadir).length;
   const counts = classifyGiziCounts(rows);
   const periodeLabel = `${bulan === 'ALL' ? 'Semua Bulan' : bulan} ${tahun}`;
@@ -358,13 +368,11 @@ export async function exportRekapExcel({
   setCellStyle(wsRingkasan, 1, 0, SUBTITLE_STYLE);
   setCellStyle(wsRingkasan, 1, 1, SUBTITLE_STYLE);
 
-  // Header blok 1 & blok 2
   [3, 9].forEach((hdrRow) => {
     setCellStyle(wsRingkasan, hdrRow, 0, HEADER_STYLE);
     setCellStyle(wsRingkasan, hdrRow, 1, HEADER_STYLE);
   });
 
-  // Isi blok 1 (rows 4..7)
   for (let r = 4; r <= 7; r += 1) {
     const zebra = (r - 4) % 2 === 1;
     setCellStyle(
@@ -381,7 +389,6 @@ export async function exportRekapExcel({
     );
   }
 
-  // Isi blok 2 (rows 10..14)
   const indicatorRowStatus = {
     12: 'normal',
     13: 'waspada',
@@ -412,7 +419,7 @@ export async function exportRekapExcel({
   wsRingkasan['!cols'] = computeAutoCols(ringkasanAoa, 3, 28, 46);
   wsRingkasan['!rows'] = [
     { hpt: 30 },
-    { hpt: 21 },
+    { hpt: 22 },
     { hpt: 10 },
     { hpt: 26 },
     { hpt: 22 },
@@ -555,30 +562,11 @@ export async function exportRekapExcel({
   XLSX.utils.book_append_sheet(wb, wsRingkasan, 'Ringkasan');
   XLSX.utils.book_append_sheet(wb, wsPengukuran, 'Data Pengukuran');
   XLSX.utils.book_append_sheet(wb, wsPerluPerhatian, 'Perlu Perhatian');
-
-  const bulanToken = sanitizeFileToken(
-    bulan === 'ALL' ? 'SemuaBulan' : bulan,
-    'Bulan'
-  );
-  const tahunToken = sanitizeFileToken(tahun, '2026');
-  const fileName = `Rekap_Posyandu_${bulanToken}_${tahunToken}.xlsx`;
-
-  return saveBase64WorkbookAndShare(wb, fileName, `Bagikan ${fileName}`);
+  return wb;
 }
 
-// ---------- Fungsi 2: Ekspor Format Impor e-PPGBM (.xlsx) ----------
-
-export async function exportFormatEPPGBM({
-  rows = [],
-  bulan = 'Semua',
-  tahun = '2026',
-}) {
+export function buildEPPGBMWorkbook({ rows = [] }) {
   const measuredRows = (rows || []).filter((r) => r.hadir);
-  if (measuredRows.length === 0) {
-    throw new Error(
-      'Tidak ada data penimbangan pada periode ini untuk format e-PPGBM.'
-    );
-  }
 
   // Baris 1 langsung nama kolom standar impor e-PPGBM tanpa judul tambahan
   const headers = [
@@ -631,6 +619,51 @@ export async function exportFormatEPPGBM({
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'e-PPGBM');
+  return wb;
+}
+
+// ---------- Fungsi 1: Ekspor Rekap Lengkap (.xlsx) 3 Sheet ----------
+
+export async function exportRekapExcel(params = {}) {
+  const { rows = [], bulan = 'Semua', tahun = '2026' } = params;
+  if (!rows || rows.length === 0) {
+    throw new Error(
+      'Tidak ada data pengukuran pada periode ini untuk diekspor.'
+    );
+  }
+
+  const wb = buildRekapWorkbook(params);
+  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+
+  const bulanToken = sanitizeFileToken(
+    bulan === 'ALL' ? 'SemuaBulan' : bulan,
+    'Bulan'
+  );
+  const tahunToken = sanitizeFileToken(tahun, '2026');
+  const fileName = `Rekap_Posyandu_${bulanToken}_${tahunToken}.xlsx`;
+
+  return writeBase64ToCacheAndShare({
+    base64,
+    fileName,
+    mimeType: XLSX_MIME,
+    UTI: XLSX_UTI,
+    dialogTitle: `Bagikan ${fileName}`,
+  });
+}
+
+// ---------- Fungsi 2: Ekspor Format Impor e-PPGBM (.xlsx) ----------
+
+export async function exportFormatEPPGBM(params = {}) {
+  const { rows = [], bulan = 'Semua', tahun = '2026' } = params;
+  const measuredRows = (rows || []).filter((r) => r.hadir);
+  if (measuredRows.length === 0) {
+    throw new Error(
+      'Tidak ada data penimbangan pada periode ini untuk format e-PPGBM.'
+    );
+  }
+
+  const wb = buildEPPGBMWorkbook(params);
+  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
 
   const bulanToken = sanitizeFileToken(
     bulan === 'ALL' ? 'SemuaBulan' : bulan,
@@ -639,12 +672,18 @@ export async function exportFormatEPPGBM({
   const tahunToken = sanitizeFileToken(tahun, '2026');
   const fileName = `Format_ePPGBM_${bulanToken}_${tahunToken}.xlsx`;
 
-  return saveBase64WorkbookAndShare(wb, fileName, `Bagikan ${fileName}`);
+  return writeBase64ToCacheAndShare({
+    base64,
+    fileName,
+    mimeType: XLSX_MIME,
+    UTI: XLSX_UTI,
+    dialogTitle: `Bagikan ${fileName}`,
+  });
 }
 
-// ---------- Fungsi 3: Ekspor Laporan Resmi PDF (.pdf) A4 Landscape ----------
+// ---------- Builder HTML PDF A4 Landscape ----------
 
-export async function exportRekapPDF({
+export function buildRekapPDFHtml({
   rows = [],
   bulan = 'Semua',
   tahun = '2026',
@@ -654,19 +693,6 @@ export async function exportRekapPDF({
   namaBidan = 'Bd. Ni Wayan Sariani, S.Tr.Keb',
   nipBidan = '19850312 201001 2 014',
 }) {
-  if (!rows || rows.length === 0) {
-    throw new Error(
-      'Tidak ada data pengukuran pada periode ini untuk dicetak ke PDF.'
-    );
-  }
-
-  const isAvailable = await Sharing.isAvailableAsync();
-  if (!isAvailable) {
-    throw new Error(
-      'Fitur berbagi file PDF tidak tersedia pada perangkat ini.'
-    );
-  }
-
   const hadirCount = rows.filter((r) => r.hadir).length;
   const counts = classifyGiziCounts(rows);
   const periodeLabel = `${bulan === 'ALL' ? 'Semua Bulan' : bulan} ${tahun}`;
@@ -709,7 +735,7 @@ export async function exportRekapPDF({
     })
     .join('');
 
-  const html = `
+  return `
     <!DOCTYPE html>
     <html lang="id">
     <head>
@@ -984,15 +1010,26 @@ export async function exportRekapPDF({
     </body>
     </html>
   `;
+}
 
-  const printResult = await Print.printToFileAsync({
+// ---------- Fungsi 3: Bagikan Laporan Resmi PDF (.pdf) via Base64 Cache ----------
+
+export async function exportRekapPDF(params = {}) {
+  const { rows = [], bulan = 'Semua', tahun = '2026' } = params;
+  if (!rows || rows.length === 0) {
+    throw new Error(
+      'Tidak ada data pengukuran pada periode ini untuk dicetak ke PDF.'
+    );
+  }
+
+  const html = buildRekapPDFHtml(params);
+  const { base64 } = await Print.printToFileAsync({
     html,
-    base64: false,
+    base64: true,
   });
 
-  const rawUri = printResult?.uri;
-  if (!rawUri) {
-    throw new Error('Gagal membuat file PDF (URI hasil cetak kosong).');
+  if (!base64) {
+    throw new Error('Gagal menghasilkan data PDF (base64 kosong).');
   }
 
   const bulanToken = sanitizeFileToken(
@@ -1000,31 +1037,27 @@ export async function exportRekapPDF({
     'Bulan'
   );
   const tahunToken = sanitizeFileToken(tahun, '2026');
-  const fileName = `Laporan_Posyandu_${bulanToken}_${tahunToken}.pdf`;
+  const fileName = `Rekap_Posyandu_${bulanToken}_${tahunToken}.pdf`;
 
-  // Coba salin ke nama file yang rapi di cache; jika gagal, fallback langsung ke URI asli Print.printToFileAsync
-  let shareUri = rawUri;
-  try {
-    const srcFile = new File(rawUri);
-    const destFile = new File(Paths.cache, fileName);
-    if (destFile.exists) {
-      destFile.delete();
-    }
-    srcFile.copy(destFile);
-    if (destFile.exists && (destFile.size === undefined || destFile.size > 0)) {
-      shareUri = destFile.uri;
-    } else {
-      shareUri = rawUri;
-    }
-  } catch {
-    shareUri = rawUri;
+  return writeBase64ToCacheAndShare({
+    base64,
+    fileName,
+    mimeType: PDF_MIME,
+    UTI: PDF_UTI,
+    dialogTitle: 'Bagikan Laporan Resmi PDF',
+  });
+}
+
+// ---------- Fungsi 4: Pratinjau Cetak / Simpan PDF Langsung ke HP ----------
+
+export async function previewCetakPDF(params = {}) {
+  const { rows = [] } = params;
+  if (!rows || rows.length === 0) {
+    throw new Error(
+      'Tidak ada data pengukuran pada periode ini untuk dicetak.'
+    );
   }
 
-  await Sharing.shareAsync(shareUri, {
-    mimeType: PDF_MIME,
-    dialogTitle: 'Bagikan Laporan Resmi PDF',
-    UTI: PDF_UTI,
-  });
-
-  return shareUri;
+  const html = buildRekapPDFHtml(params);
+  await Print.printAsync({ html });
 }

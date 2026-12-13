@@ -22,6 +22,7 @@ import {
   exportFormatEPPGBM,
   exportRekapExcel,
   exportRekapPDF,
+  previewCetakPDF,
 } from '../../utils/exportLaporan';
 
 const COLORS = {
@@ -286,6 +287,8 @@ export default function RekapLaporan() {
         await exportRekapExcel(payload);
       } else if (type === 'pdf') {
         await exportRekapPDF(payload);
+      } else if (type === 'print_pdf') {
+        await previewCetakPDF(payload);
       } else if (type === 'eppgbm') {
         await exportFormatEPPGBM(payload);
       }
@@ -792,7 +795,9 @@ export default function RekapLaporan() {
                     onPress={handleOpenExportModal}
                     activeOpacity={0.85}
                   >
-                    {exportingType === 'excel' || exportingType === 'pdf' ? (
+                    {exportingType === 'excel' ||
+                    exportingType === 'pdf' ||
+                    exportingType === 'print_pdf' ? (
                       <ActivityIndicator size="small" color={COLORS.primary} />
                     ) : (
                       <Ionicons
@@ -806,6 +811,8 @@ export default function RekapLaporan() {
                         ? 'Menyiapkan File Excel...'
                         : exportingType === 'pdf'
                         ? 'Menyiapkan Laporan PDF...'
+                        : exportingType === 'print_pdf'
+                        ? 'Membuka Pratinjau PDF...'
                         : 'Ekspor / Bagikan Laporan'}
                     </Text>
                   </TouchableOpacity>
@@ -963,11 +970,44 @@ export default function RekapLaporan() {
               </View>
               <View style={styles.flexOne}>
                 <Text style={styles.exportOptionTitle}>
-                  Laporan Resmi PDF (.pdf)
+                  Bagikan Laporan Resmi PDF (.pdf)
                 </Text>
                 <Text style={styles.exportOptionDesc}>
-                  Siap cetak dengan kop Poskesdes Sesandan, ringkasan bulanan,
-                  tabel antropometri, dan kolom tanda tangan Bidan Desa.
+                  Format A4 Landscape dengan kop Poskesdes Sesandan &amp; tanda
+                  tangan Bidan Desa, siap kirim via WhatsApp / Email.
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.exportOptionCard}
+              onPress={() => handleRunExport('print_pdf')}
+              activeOpacity={0.85}
+            >
+              <View
+                style={[
+                  styles.exportIconCircle,
+                  { backgroundColor: COLORS.blueSoft },
+                ]}
+              >
+                <Ionicons
+                  name="print-outline"
+                  size={22}
+                  color={COLORS.primary}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.exportOptionTitle}>
+                  Cetak / Simpan PDF ke HP
+                </Text>
+                <Text style={styles.exportOptionDesc}>
+                  Buka pratinjau tabel PDF langsung di dialog cetak HP dan pilih
+                  Save as PDF tanpa perlu lewat WhatsApp.
                 </Text>
               </View>
               <Ionicons
