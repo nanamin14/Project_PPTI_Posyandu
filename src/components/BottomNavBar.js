@@ -62,11 +62,7 @@ export default function BottomNavBar({ activeTab = 'Beranda' }) {
 
   const handlePressAkun = () => {
     if (activeTab === 'Akun') return;
-    navigateIfRegistered(
-      ['Akun', 'AkunScreen'],
-      'Akun Kader',
-      'Halaman Akun belum dibuat. Lanjutkan ke pembuatan layar Akun untuk mengaktifkannya.'
-    );
+    navigation.navigate('ProfilScreen');
   };
 
   const isBeranda = activeTab === 'Beranda';

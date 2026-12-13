@@ -62,11 +62,8 @@ export default function ProfilScreen({ navigation }) {
           text: 'Logout',
           style: 'destructive',
           onPress: () => {
+            // AppNavigator otomatis kembali ke LoginScreen setelah sesi dihapus.
             logout();
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'LoginScreen' }],
-            });
           },
         },
       ]
@@ -223,6 +220,38 @@ export default function ProfilScreen({ navigation }) {
             </View>
           </View>
 
+          {/* Tombol Panduan Penggunaan */}
+          <TouchableOpacity
+            style={styles.guideBtn}
+            onPress={() =>
+              navigation.navigate('PanduanScreen', {
+                initialTab: isBidan ? 'bidan' : 'kader',
+              })
+            }
+            activeOpacity={0.85}
+          >
+            <View style={styles.guideBtnLeft}>
+              <View style={styles.guideIconCircle}>
+                <Ionicons
+                  name="book-outline"
+                  size={18}
+                  color={COLORS.primary}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.guideBtnTitle}>Panduan Penggunaan</Text>
+                <Text style={styles.guideBtnSub}>
+                  Tutorial langkah demi langkah alur Kader & Bidan
+                </Text>
+              </View>
+            </View>
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={COLORS.primary}
+            />
+          </TouchableOpacity>
+
           {/* Tombol Logout */}
           <TouchableOpacity
             style={styles.logoutBtn}
@@ -322,7 +351,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 16,
-    paddingBottom: 112,
+    paddingBottom: 136,
   },
   scrollContentTablet: {
     alignItems: 'center',
@@ -448,5 +477,41 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  guideBtn: {
+    backgroundColor: COLORS.background,
+    borderRadius: 14,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: COLORS.mintSoft,
+    ...CARD_SHADOW,
+  },
+  guideBtnLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  guideIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: COLORS.mintLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  guideBtnTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  guideBtnSub: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginTop: 1,
   },
 });

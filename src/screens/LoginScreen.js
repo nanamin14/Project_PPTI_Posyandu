@@ -43,28 +43,30 @@ export default function LoginScreen({ navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const navigateByRole = (targetRole) => {
-    const targetRoute = targetRole === 'bidan' ? 'DashboardBidan' : 'Beranda';
-    navigation.reset({
-      index: 0,
-      routes: [{ name: targetRoute }],
-    });
-  };
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = () => {
+  // Navigasi ditangani AppNavigator: begitu currentUser terisi, layar berganti otomatis.
+  const handleLogin = async () => {
     setErrorMsg('');
-    const result = login({ identifier, password, role });
-    if (!result.ok) {
-      setErrorMsg(result.error);
-      return;
+    setLoading(true);
+    try {
+      const result = await login({ identifier, password, role });
+      if (!result.ok) setErrorMsg(result.error);
+    } catch {
+      setErrorMsg('Terjadi kesalahan saat masuk. Coba lagi.');
+    } finally {
+      setLoading(false);
     }
-    navigateByRole(result.user.role);
   };
 
-  const handleQuickDemo = (demoRole) => {
+  const handleQuickDemo = async (demoRole) => {
     setErrorMsg('');
-    const user = loginDemo(demoRole);
-    navigateByRole(user.role);
+    setLoading(true);
+    try {
+      await loginDemo(demoRole);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -249,9 +251,15 @@ export default function LoginScreen({ navigation }) {
                 </View>
               </View>
 
+              <Text style={styles.credentialHint}>
+                Akun uji coba: kader_sesandankaja / bidan_sesandan — kata sandi
+                sesandan123
+              </Text>
+
               <TouchableOpacity
-                style={styles.loginBtn}
+                style={[styles.loginBtn, loading && { opacity: 0.6 }]}
                 onPress={handleLogin}
+                disabled={loading}
                 activeOpacity={0.85}
               >
                 <Ionicons name="log-in-outline" size={20} color="#FFFFFF" />
@@ -306,6 +314,29 @@ export default function LoginScreen({ navigation }) {
                 </TouchableOpacity>
               </View>
             </View>
+
+            {/* Tombol Panduan Penggunaan */}
+            <TouchableOpacity
+              style={styles.guideButton}
+              onPress={() =>
+                navigation.navigate('PanduanScreen', { initialTab: role })
+              }
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name="book-outline"
+                size={18}
+                color={COLORS.primary}
+              />
+              <Text style={styles.guideButtonText}>
+                Panduan Penggunaan Aplikasi
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={COLORS.primary}
+              />
+            </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -496,6 +527,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
     ...CARD_SHADOW,
   },
+  credentialHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.textMuted,
+  },
   loginBtnText: {
     fontSize: 15,
     fontWeight: '700',
@@ -541,6 +577,24 @@ const styles = StyleSheet.create({
   },
   demoBtnText: {
     fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  guideButton: {
+    height: 48,
+    backgroundColor: COLORS.background,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: COLORS.mintSoft,
+    ...CARD_SHADOW,
+  },
+  guideButtonText: {
+    fontSize: 14,
     fontWeight: '700',
     color: COLORS.primary,
   },

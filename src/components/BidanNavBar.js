@@ -90,10 +90,6 @@ export function BidanHeader({
         style: 'destructive',
         onPress: () => {
           logout();
-          navigation.reset({
-            index: 0,
-            routes: [{ name: 'LoginScreen' }],
-          });
         },
       },
     ]);

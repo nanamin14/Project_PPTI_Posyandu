@@ -9,6 +9,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -47,6 +48,9 @@ function formatAutoSlashDate(text) {
 }
 
 export default function FormDaftar({ navigation }) {
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 350;
+  const isTablet = width >= 720;
   const { tambahBalita } = usePosyandu();
 
   const [namaBalita, setNamaBalita] = useState('');
@@ -164,12 +168,7 @@ export default function FormDaftar({ navigation }) {
 
         <TouchableOpacity
           style={styles.avatarButton}
-          onPress={() =>
-            Alert.alert(
-              'Akun Kader',
-              `Kader aktif di ${POSYANDU_KADER.nama_posyandu}.`
-            )
-          }
+          onPress={() => navigation.navigate('ProfilScreen')}
           activeOpacity={0.8}
           accessibilityLabel="Akun Kader"
         >
@@ -184,10 +183,14 @@ export default function FormDaftar({ navigation }) {
       >
         <ScrollView
           style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            isTablet && styles.scrollContentTablet,
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <View style={[styles.contentInner, isTablet && styles.tabletInner]}>
           {/* Meja Badge (Figma node 1:859) */}
           <View style={styles.badgeRow}>
             <View style={styles.mejaBadge}>
@@ -298,7 +301,7 @@ export default function FormDaftar({ navigation }) {
               <Text style={styles.label}>
                 Jenis Kelamin <Text style={styles.requiredMark}>*</Text>
               </Text>
-              <View style={styles.genderRow}>
+              <View style={[styles.genderRow, isNarrow && styles.genderRowNarrow]}>
                 <TouchableOpacity
                   style={[
                     styles.genderButton,
@@ -432,6 +435,7 @@ export default function FormDaftar({ navigation }) {
               </TouchableOpacity>
             </View>
           </View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -505,9 +509,21 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 36,
+    paddingTop: 16,
+    paddingBottom: 48,
+  },
+  scrollContentTablet: {
+    alignItems: 'center',
+  },
+  contentInner: {
+    width: '100%',
     gap: 16,
+  },
+  tabletInner: {
+    maxWidth: 640,
+  },
+  genderRowNarrow: {
+    flexDirection: 'column',
   },
   badgeRow: {
     flexDirection: 'row',

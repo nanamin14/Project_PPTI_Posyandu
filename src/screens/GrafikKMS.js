@@ -9,6 +9,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -19,6 +20,7 @@ import Svg, {
   Line,
   Polygon,
   Polyline,
+  Rect,
   Text as SvgText,
 } from 'react-native-svg';
 import BottomNavBar from '../components/BottomNavBar';
@@ -94,13 +96,19 @@ const METRIC_TABS = [
 const REFERENCE_AGES = [0, 6, 12, 18, 24];
 const X_AXIS_TICKS = [0, 3, 6, 9, 12, 18, 24];
 
-function KmsChartSvg({ metricConfig, records }) {
-  const width = 326;
-  const height = 228;
-  const padLeft = 34;
-  const padRight = 14;
-  const padTop = 18;
-  const padBottom = 28;
+function KmsChartSvg({
+  metricConfig,
+  records,
+  chartWidth = 326,
+  selectedPointId,
+  onSelectPoint,
+}) {
+  const width = Math.max(260, chartWidth);
+  const height = Math.round(Math.min(280, Math.max(228, width * 0.65)));
+  const padLeft = 38;
+  const padRight = 18;
+  const padTop = 28;
+  const padBottom = 30;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
@@ -112,7 +120,8 @@ function KmsChartSvg({ metricConfig, records }) {
     return highest > 24 ? Math.ceil(highest / 6) * 6 : 24;
   }, [records]);
 
-  const mapX = (age) => padLeft + (Math.min(Math.max(age, 0), maxAge) / maxAge) * plotW;
+  const mapX = (age) =>
+    padLeft + (Math.min(Math.max(age, 0), maxAge) / maxAge) * plotW;
   const mapY = (val) => {
     const ratio =
       (val - metricConfig.minY) / (metricConfig.maxY - metricConfig.minY);
@@ -145,6 +154,10 @@ function KmsChartSvg({ metricConfig, records }) {
     (age, idx) =>
       `${mapX(age).toFixed(1)},${mapY(metricConfig.median[idx]).toFixed(1)}`
   ).join(' ');
+  const bgmPoints = REFERENCE_AGES.map(
+    (age, idx) =>
+      `${mapX(age).toFixed(1)},${mapY(metricConfig.bgmThreshold[idx]).toFixed(1)}`
+  ).join(' ');
 
   const sortedRecords = useMemo(
     () => [...records].sort((a, b) => a.umur_bulan - b.umur_bulan),
@@ -165,6 +178,7 @@ function KmsChartSvg({ metricConfig, records }) {
         y: mapY(value),
         value,
         umur: item.umur_bulan,
+        record: item,
       };
     })
     .filter(Boolean);
@@ -173,13 +187,42 @@ function KmsChartSvg({ metricConfig, records }) {
     .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
     .join(' ');
 
+  const activePoint =
+    dataCoords.find((p) => p.record.id_kunjungan === selectedPointId) ||
+    (dataCoords.length > 0 ? dataCoords[dataCoords.length - 1] : null);
+
   return (
-    <Svg
-      width="100%"
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-    >
-      {/* Grid Horizontal */}
+    <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
+      {/* Satuan Sumbu Y */}
+      <SvgText
+        x={padLeft - 4}
+        y={13}
+        fontSize="10"
+        fontWeight="600"
+        fill={COLORS.textSecondary}
+        textAnchor="end"
+      >
+        ({metricConfig.unit})
+      </SvgText>
+
+      {/* Grid Vertikal Tipis */}
+      {X_AXIS_TICKS.map((age) => {
+        const x = mapX(age);
+        return (
+          <Line
+            key={`vx-${age}`}
+            x1={x}
+            y1={padTop}
+            x2={x}
+            y2={padTop + plotH}
+            stroke="#EDF2F1"
+            strokeWidth="0.9"
+            strokeDasharray="3,3"
+          />
+        );
+      })}
+
+      {/* Grid Horizontal Tipis */}
       {metricConfig.yTicks.map((tick) => {
         const y = mapY(tick);
         return (
@@ -190,7 +233,7 @@ function KmsChartSvg({ metricConfig, records }) {
               x2={width - padRight}
               y2={y}
               stroke="#E2ECEA"
-              strokeWidth="1"
+              strokeWidth="0.9"
               strokeDasharray="3,3"
             />
             <SvgText
@@ -208,15 +251,23 @@ function KmsChartSvg({ metricConfig, records }) {
 
       {/* Pita Warna KMS */}
       <Polygon points={greenBandPoints} fill="rgba(16, 185, 129, 0.22)" />
-      <Polygon points={yellowBandPoints} fill="rgba(245, 158, 11, 0.28)" />
+      <Polygon points={yellowBandPoints} fill="rgba(245, 158, 11, 0.26)" />
 
       {/* Garis Median Kemenkes */}
       <Polyline
         points={medianPoints}
         fill="none"
         stroke="#10B981"
-        strokeWidth="1.5"
+        strokeWidth="1.2"
         strokeDasharray="4,4"
+      />
+
+      {/* Garis Batas Merah Tipis (BGM) di bawah pita kuning */}
+      <Polyline
+        points={bgmPoints}
+        fill="none"
+        stroke="#EF4444"
+        strokeWidth="1.4"
       />
 
       {/* Sumbu X & Y */}
@@ -244,7 +295,7 @@ function KmsChartSvg({ metricConfig, records }) {
           <SvgText
             key={`x-${age}`}
             x={x}
-            y={height - 8}
+            y={height - 9}
             fontSize="10"
             fill={COLORS.textMuted}
             textAnchor="middle"
@@ -254,48 +305,99 @@ function KmsChartSvg({ metricConfig, records }) {
         );
       })}
 
-      {/* Kurva Data Balita */}
+      {/* Garis Penghubung Kurva Balita */}
       {dataCoords.length > 1 && (
         <Polyline
           points={dataPolyline}
           fill="none"
           stroke={COLORS.primary}
-          strokeWidth="2.5"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
       )}
 
+      {/* Titik Data Interaktif (radius kecil agar tidak saling menempel) */}
       {dataCoords.map((pt, index) => {
-        const isLast = index === dataCoords.length - 1;
+        const isActive =
+          activePoint &&
+          pt.record.id_kunjungan === activePoint.record.id_kunjungan;
         return (
           <G key={`pt-${pt.umur}-${index}`}>
             <Circle
               cx={pt.x}
               cy={pt.y}
-              r={isLast ? 5 : 3.8}
-              fill="#FFFFFF"
-              stroke={COLORS.primary}
-              strokeWidth="2.4"
+              r={isActive ? 4 : 2.6}
+              fill={isActive ? COLORS.primary : '#FFFFFF'}
+              stroke={isActive ? '#FFFFFF' : COLORS.primary}
+              strokeWidth={isActive ? 1.8 : 1.5}
             />
-            {isLast && (
-              <SvgText
-                x={Math.min(pt.x, width - padRight - 14)}
-                y={Math.max(pt.y - 9, padTop + 10)}
-                fontSize="10"
-                fontWeight="bold"
-                fill={COLORS.primary}
-                textAnchor="middle"
-              >
-                {pt.value}
-              </SvgText>
+            {isActive && (
+              <Circle
+                cx={pt.x}
+                cy={pt.y}
+                r={5.8}
+                fill="none"
+                stroke={COLORS.primary}
+                strokeWidth="1.2"
+                strokeOpacity="0.45"
+              />
             )}
+            {/* Hit area transparan untuk klik titik */}
+            <Circle
+              cx={pt.x}
+              cy={pt.y}
+              r={13}
+              fill="transparent"
+              onPress={() => onSelectPoint?.(pt.record)}
+            />
           </G>
         );
       })}
+
+      {/* Pill Label Nilai Titik Aktif/Terakhir agar tidak menabrak garis median */}
+      {activePoint && (() => {
+        const labelText = `${activePoint.value} ${metricConfig.unit}`;
+        const pillW = Math.max(46, labelText.length * 6.4 + 12);
+        const pillH = 18;
+        const clampedX = Math.min(
+          Math.max(activePoint.x - pillW / 2, padLeft + 2),
+          width - padRight - pillW
+        );
+        const preferredY = activePoint.y - pillH - 10;
+        const pillY =
+          preferredY < 4 ? Math.min(activePoint.y + 10, padTop + plotH - pillH) : preferredY;
+        return (
+          <G>
+            <Rect
+              x={clampedX}
+              y={pillY}
+              width={pillW}
+              height={pillH}
+              rx={6}
+              fill={COLORS.primary}
+            />
+            <SvgText
+              x={clampedX + pillW / 2}
+              y={pillY + 12.5}
+              fontSize="10"
+              fontWeight="bold"
+              fill="#FFFFFF"
+              textAnchor="middle"
+            >
+              {labelText}
+            </SvgText>
+          </G>
+        );
+      })()}
     </Svg>
   );
 }
 
 export default function GrafikKMS({ navigation, route }) {
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 360;
+  const isTablet = width >= 720;
   const { balitaList, riwayatKmsByBalita } = usePosyandu();
   const paramBalita = route?.params?.balita || null;
 
@@ -304,6 +406,11 @@ export default function GrafikKMS({ navigation, route }) {
   );
   const [activeMetric, setActiveMetric] = useState('BB');
   const [pickerVisible, setPickerVisible] = useState(false);
+  const [selectedPoint, setSelectedPoint] = useState(null);
+
+  useEffect(() => {
+    setSelectedPoint(null);
+  }, [selectedBalitaId, activeMetric]);
 
   useEffect(() => {
     if (route?.params?.balita?.id_balita) {
@@ -368,12 +475,7 @@ export default function GrafikKMS({ navigation, route }) {
 
         <TouchableOpacity
           style={styles.avatarButton}
-          onPress={() =>
-            Alert.alert(
-              'Akun Kader',
-              `Kader aktif di ${POSYANDU_KADER.nama_posyandu}.`
-            )
-          }
+          onPress={() => navigation.navigate('ProfilScreen')}
           activeOpacity={0.8}
         >
           <Ionicons name="person-outline" size={16} color="#FFFFFF" />
@@ -382,9 +484,13 @@ export default function GrafikKMS({ navigation, route }) {
 
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isTablet && styles.scrollContentTablet,
+        ]}
         showsVerticalScrollIndicator={false}
       >
+        <View style={[styles.contentInner, isTablet && styles.tabletInner]}>
         {/* Top Banner (Figma node 29:623) */}
         <View style={styles.heroBanner}>
           <View style={styles.heroBannerDecoration} />
@@ -451,7 +557,7 @@ export default function GrafikKMS({ navigation, route }) {
               </View>
             </View>
 
-            <View style={styles.profileGrid}>
+            <View style={[styles.profileGrid, isNarrow && styles.profileGridWrap]}>
               <View style={styles.profileTile}>
                 <Text style={styles.profileTileLabel}>Nama Balita</Text>
                 <Text style={styles.profileTileValue} numberOfLines={1}>
@@ -550,7 +656,13 @@ export default function GrafikKMS({ navigation, route }) {
           </View>
 
           <View style={styles.chartCanvasBox}>
-            <KmsChartSvg metricConfig={metricConfig} records={records} />
+            <KmsChartSvg
+              metricConfig={metricConfig}
+              records={records}
+              chartWidth={Math.min(width - 64, 620)}
+              selectedPointId={selectedPoint?.id_kunjungan}
+              onSelectPoint={(rec) => setSelectedPoint(rec)}
+            />
 
             {!hasChartData && (
               <View style={styles.chartEmptyOverlay}>
@@ -572,6 +684,47 @@ export default function GrafikKMS({ navigation, route }) {
             )}
           </View>
 
+          {/* Info Interaktif Titik Terpilih */}
+          {hasChartData && (
+            selectedPoint ? (
+              <View style={styles.pointInfoCard}>
+                <View style={styles.pointInfoLeft}>
+                  <Text style={styles.pointInfoTitle}>
+                    Umur {selectedPoint.umur_bulan} bln •{' '}
+                    {selectedPoint.tanggalDisplay}
+                  </Text>
+                  <Text style={styles.pointInfoMetrics}>
+                    BB {selectedPoint.berat_badan} kg • TB{' '}
+                    {selectedPoint.tinggi_badan} cm •{' '}
+                    <Text
+                      style={
+                        selectedPoint.perlu_perhatian
+                          ? styles.pointStatusWarn
+                          : styles.pointStatusNormal
+                      }
+                    >
+                      {selectedPoint.status_gizi}
+                    </Text>
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setSelectedPoint(null)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons
+                    name="close-circle-outline"
+                    size={18}
+                    color={COLORS.textMuted}
+                  />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <Text style={styles.chartTapHint}>
+                Ketuk titik pada kurva untuk melihat detail bulan & status gizi
+              </Text>
+            )
+          )}
+
           {/* Legenda Sederhana KMS (Figma node 1:1857) */}
           <View style={styles.legendRow}>
             <View style={styles.legendItem}>
@@ -583,7 +736,11 @@ export default function GrafikKMS({ navigation, route }) {
               <Text style={styles.legendLabel}>Waspada / Pantau</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendLine]} />
+              <View style={styles.legendBgmLine} />
+              <Text style={styles.legendLabel}>Batas BGM</Text>
+            </View>
+            <View style={styles.legendItem}>
+              <View style={styles.legendLine} />
               <Text style={styles.legendLabel}>Kurva Balita</Text>
             </View>
           </View>
@@ -716,6 +873,7 @@ export default function GrafikKMS({ navigation, route }) {
           <Ionicons name="add-circle-outline" size={20} color={COLORS.primary} />
           <Text style={styles.quickActionText}>+ Catat Penimbangan Baru</Text>
         </TouchableOpacity>
+        </View>
       </ScrollView>
 
       <BottomNavBar activeTab="Grafik" />
@@ -830,6 +988,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: COLORS.borderSubtle,
+    zIndex: 10,
+    elevation: 2,
   },
   headerLeft: {
     flexDirection: 'row',
@@ -871,9 +1031,21 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 112,
+    paddingTop: 16,
+    paddingBottom: 140,
+  },
+  scrollContentTablet: {
+    alignItems: 'center',
+  },
+  contentInner: {
+    width: '100%',
     gap: 16,
+  },
+  tabletInner: {
+    maxWidth: 720,
+  },
+  profileGridWrap: {
+    flexWrap: 'wrap',
   },
   heroBanner: {
     backgroundColor: '#1E3A47',
@@ -1129,6 +1301,48 @@ const styles = StyleSheet.create({
     height: 3,
     borderRadius: 2,
     backgroundColor: COLORS.primary,
+  },
+  legendBgmLine: {
+    width: 14,
+    height: 2,
+    borderRadius: 2,
+    backgroundColor: '#EF4444',
+  },
+  chartTapHint: {
+    fontSize: 11,
+    color: COLORS.textLight,
+    textAlign: 'center',
+  },
+  pointInfoCard: {
+    backgroundColor: COLORS.mintLight,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  pointInfoLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  pointInfoTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  pointInfoMetrics: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  pointStatusNormal: {
+    fontWeight: '700',
+    color: COLORS.emerald,
+  },
+  pointStatusWarn: {
+    fontWeight: '700',
+    color: COLORS.warning,
   },
   legendLabel: {
     fontSize: 12,

@@ -10,6 +10,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -61,6 +62,9 @@ function sanitizeDecimalInput(text) {
 }
 
 export default function PencatatanKunjungan({ navigation, route }) {
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 350;
+  const isTablet = width >= 720;
   const { balitaList, tambahKunjungan } = usePosyandu();
   const initialBalita = route?.params?.balita || null;
 
@@ -223,12 +227,7 @@ export default function PencatatanKunjungan({ navigation, route }) {
 
         <TouchableOpacity
           style={styles.avatarButton}
-          onPress={() =>
-            Alert.alert(
-              'Akun Kader',
-              `Kader aktif di ${POSYANDU_KADER.nama_posyandu}.`
-            )
-          }
+          onPress={() => navigation.navigate('ProfilScreen')}
           activeOpacity={0.8}
         >
           <Ionicons name="person-outline" size={16} color="#FFFFFF" />
@@ -242,10 +241,14 @@ export default function PencatatanKunjungan({ navigation, route }) {
       >
         <ScrollView
           style={styles.scrollView}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            isTablet && styles.scrollContentTablet,
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          <View style={[styles.contentInner, isTablet && styles.tabletInner]}>
           {/* Step Progress Card (Figma node 1:1113) */}
           <View style={styles.card}>
             <View style={styles.stepHeaderRow}>
@@ -255,7 +258,7 @@ export default function PencatatanKunjungan({ navigation, route }) {
               </Text>
             </View>
 
-            <View style={styles.stepPillsRow}>
+            <View style={[styles.stepPillsRow, isNarrow && styles.wrapRow]}>
               <View
                 style={[
                   styles.stepPill,
@@ -944,6 +947,7 @@ export default function PencatatanKunjungan({ navigation, route }) {
               <Text style={styles.cancelButtonText}>Batal</Text>
             </TouchableOpacity>
           </View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -1021,9 +1025,21 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 36,
+    paddingTop: 16,
+    paddingBottom: 48,
+  },
+  scrollContentTablet: {
+    alignItems: 'center',
+  },
+  contentInner: {
+    width: '100%',
     gap: 16,
+  },
+  tabletInner: {
+    maxWidth: 680,
+  },
+  wrapRow: {
+    flexWrap: 'wrap',
   },
   card: {
     backgroundColor: COLORS.background,

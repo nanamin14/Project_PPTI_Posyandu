@@ -9,6 +9,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -83,9 +84,19 @@ const NOTIFIKASI_DUMMY = [
 ];
 
 export default function Beranda({ navigation, route }) {
-  const namaKader = route?.params?.namaLengkap || 'Rado';
-  const { kunjunganHariIni, setKunjunganHariIni } = usePosyandu();
-  const kunjunganList = kunjunganHariIni;
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 360;
+  const isTablet = width >= 720;
+  const { currentUser, kunjunganHariIni } = usePosyandu();
+  const namaKader =
+    currentUser?.namaLengkap || route?.params?.namaLengkap || 'Rado';
+  const [showSample, setShowSample] = useState(false);
+  const kunjunganList =
+    kunjunganHariIni.length > 0
+      ? kunjunganHariIni
+      : showSample
+      ? SAMPLE_KUNJUNGAN_HARI_INI
+      : [];
   const [hasUnreadNotif, setHasUnreadNotif] = useState(true);
   const [notifModalVisible, setNotifModalVisible] = useState(false);
   const [selectedKunjungan, setSelectedKunjungan] = useState(null);
@@ -140,11 +151,7 @@ export default function Beranda({ navigation, route }) {
   };
 
   const handleOpenAkun = () => {
-    navigateSafely(
-      ['Akun', 'AkunScreen'],
-      'Akun Kader',
-      `Masuk sebagai ${namaKader} (Peran: Kader Posyandu — Poskesdes Sesandan).`
-    );
+    navigation.navigate('ProfilScreen');
   };
 
   const handleToggleNotifikasi = () => {
@@ -153,9 +160,7 @@ export default function Beranda({ navigation, route }) {
   };
 
   const handleToggleEmptyDemo = () => {
-    setKunjunganHariIni((prev) =>
-      prev.length > 0 ? [] : SAMPLE_KUNJUNGAN_HARI_INI
-    );
+    setShowSample((prev) => !prev);
   };
 
   return (
@@ -213,10 +218,14 @@ export default function Beranda({ navigation, route }) {
 
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isTablet && styles.scrollContentTablet,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.card}>
+        <View style={[styles.contentInner, isTablet && styles.tabletInner]}>
+          <View style={styles.card}>
           <View style={styles.greetingTopRow}>
             <Text style={styles.greetingText}>Halo, {namaKader}!</Text>
             <View style={styles.statusPill}>
@@ -238,7 +247,7 @@ export default function Beranda({ navigation, route }) {
           </View>
         </View>
 
-        <View style={styles.summaryRow}>
+        <View style={[styles.summaryRow, isNarrow && styles.summaryColumn]}>
           {/* Kartu 1: Balita Hadir */}
           <View style={[styles.card, styles.summaryCard]}>
             <View style={styles.summaryHeader}>
@@ -312,7 +321,7 @@ export default function Beranda({ navigation, route }) {
             <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
           </TouchableOpacity>
 
-          <View style={styles.secondaryActionsRow}>
+          <View style={[styles.secondaryActionsRow, isNarrow && styles.secondaryActionsWrap]}>
             <TouchableOpacity
               style={styles.secondaryActionButton}
               onPress={handleOpenDaftarBalita}
@@ -345,13 +354,20 @@ export default function Beranda({ navigation, route }) {
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>Kunjungan Terakhir</Text>
             <TouchableOpacity
+              style={styles.refreshDemoBtn}
               onPress={handleToggleEmptyDemo}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              activeOpacity={0.75}
             >
+              <Ionicons
+                name="refresh"
+                size={14}
+                color={COLORS.primaryDark}
+              />
               <Text style={styles.sectionMetaLink}>
                 {kunjunganList.length > 0
                   ? `${kunjunganList.length} tercatat • Mode Kosong`
-                  : '- • Muat Contoh'}
+                  : 'Muat Contoh'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -495,6 +511,7 @@ export default function Beranda({ navigation, route }) {
               lanjutan.
             </Text>
           </View>
+        </View>
         </View>
       </ScrollView>
 
@@ -690,8 +707,32 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 112,
+    paddingBottom: 140,
+  },
+  scrollContentTablet: {
+    alignItems: 'center',
+  },
+  contentInner: {
+    width: '100%',
     gap: 16,
+  },
+  tabletInner: {
+    maxWidth: 720,
+  },
+  refreshDemoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: COLORS.mintLight,
+  },
+  summaryColumn: {
+    flexDirection: 'column',
+  },
+  secondaryActionsWrap: {
+    flexWrap: 'wrap',
   },
   card: {
     backgroundColor: COLORS.background,

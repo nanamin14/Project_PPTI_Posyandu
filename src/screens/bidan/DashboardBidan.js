@@ -741,8 +741,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 108,
+    paddingTop: 16,
+    paddingBottom: 128,
   },
   scrollContentTablet: {
     alignItems: 'center',

@@ -10,11 +10,13 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomNavBar from '../components/BottomNavBar';
+import BidanNavBar from '../components/BidanNavBar';
 import {
   POSYANDU_KADER,
   formatTanggalLahirDisplay,
@@ -45,7 +47,10 @@ const COLORS = {
 };
 
 export default function DataBalita({ navigation }) {
-  const { balitaList } = usePosyandu();
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 720;
+  const { balitaList, currentUser } = usePosyandu();
+  const isBidan = currentUser?.role === 'bidan';
   const [searchQuery, setSearchQuery] = useState('');
   const [genderFilter, setGenderFilter] = useState('ALL'); // 'ALL' | 'L' | 'P'
   const [ageFilter, setAgeFilter] = useState('ALL'); // 'ALL' | '0-12' | '13-24' | '25-60'
@@ -120,13 +125,7 @@ export default function DataBalita({ navigation }) {
 
         <TouchableOpacity
           style={styles.avatarButton}
-          onPress={() =>
-            navigateSafely(
-              ['Akun', 'AkunScreen'],
-              'Akun Kader',
-              `Kader aktif di ${POSYANDU_KADER.nama_posyandu}.`
-            )
-          }
+          onPress={() => navigation.navigate('ProfilScreen')}
           activeOpacity={0.8}
           accessibilityLabel="Akun Pengguna"
         >
@@ -137,11 +136,15 @@ export default function DataBalita({ navigation }) {
       {/* Konten Utama */}
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isTablet && styles.scrollContentTablet,
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Judul & Badge Tahun (Figma node 1:319) */}
+        <View style={[styles.contentInner, isTablet && styles.tabletInner]}>
+          {/* Judul & Badge Tahun (Figma node 1:319) */}
         <View style={styles.pageIntro}>
           <View style={styles.pageTitleRow}>
             <Text style={styles.pageTitle}>Data Balita</Text>
@@ -381,10 +384,15 @@ export default function DataBalita({ navigation }) {
             </TouchableOpacity>
           </View>
         )}
+        </View>
       </ScrollView>
 
       {/* Bottom Navigation Bar (Figma node 1:3257 — Tab aktif: Balita) */}
-      <BottomNavBar activeTab="Balita" />
+      {isBidan ? (
+        <BidanNavBar activeTab="Balita" />
+      ) : (
+        <BottomNavBar activeTab="Balita" />
+      )}
 
       {/* Modal Filter Kategori Balita */}
       <Modal
@@ -537,6 +545,7 @@ export default function DataBalita({ navigation }) {
                 </View>
               </View>
 
+              {!isBidan && (
               <View style={styles.modalBtnRow}>
                 <TouchableOpacity
                   style={styles.modalGhostBtn}
@@ -561,6 +570,7 @@ export default function DataBalita({ navigation }) {
                   </Text>
                 </TouchableOpacity>
               </View>
+              )}
             </Pressable>
           )}
         </Pressable>
@@ -638,9 +648,18 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 112,
+    paddingTop: 16,
+    paddingBottom: 136,
+  },
+  scrollContentTablet: {
+    alignItems: 'center',
+  },
+  contentInner: {
+    width: '100%',
     gap: 16,
+  },
+  tabletInner: {
+    maxWidth: 760,
   },
   pageIntro: {
     gap: 4,
