@@ -271,9 +271,16 @@ export default function RekapLaporan() {
       return;
     }
 
+    const wasModalOpen = exportModalOpen;
     setExportModalOpen(false);
     setExportingType(type);
     try {
+      // Beri jeda singkat agar animasi tutup Modal selesai di Android/iOS
+      // sebelum Print.printToFileAsync atau Sharing.shareAsync dipanggil.
+      if (wasModalOpen) {
+        await new Promise((resolve) => setTimeout(resolve, 280));
+      }
+
       const payload = buildExportPayload();
       if (type === 'excel') {
         await exportRekapExcel(payload);
@@ -283,9 +290,12 @@ export default function RekapLaporan() {
         await exportFormatEPPGBM(payload);
       }
     } catch (error) {
+      const detail =
+        error?.message ||
+        (typeof error === 'string' ? error : JSON.stringify(error));
       Alert.alert(
         'Gagal Mengekspor Laporan',
-        error?.message ||
+        detail ||
           'Terjadi kesalahan saat membuat file laporan. Silakan coba lagi.'
       );
     } finally {

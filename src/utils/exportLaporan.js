@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import XLSX from 'xlsx-js-style';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
@@ -8,6 +8,8 @@ const XLSX_MIME =
 const XLSX_UTI = 'org.openxmlformats.spreadsheetml.sheet';
 const PDF_MIME = 'application/pdf';
 const PDF_UTI = 'com.adobe.pdf';
+
+// ---------- Helper Utilitas Umum ----------
 
 function sanitizeFileToken(value, fallback = 'Semua') {
   const clean = String(value || fallback)
@@ -25,6 +27,30 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
+function getStatusCategory(statusGizi = '', perluPerhatian = false) {
+  const st = String(statusGizi || '').toLowerCase();
+  if (
+    st.includes('bgm') ||
+    st.includes('rujuk') ||
+    st.includes('stunting') ||
+    st.includes('buruk')
+  ) {
+    return 'bgm';
+  }
+  if (
+    st.includes('waspada') ||
+    st.includes('pantau') ||
+    st.includes('kurang') ||
+    perluPerhatian
+  ) {
+    return 'waspada';
+  }
+  if (st.includes('belum')) {
+    return 'muted';
+  }
+  return 'normal';
+}
+
 function classifyGiziCounts(rows = []) {
   let giziBaik = 0;
   let waspada = 0;
@@ -32,22 +58,12 @@ function classifyGiziCounts(rows = []) {
 
   rows.forEach((row) => {
     if (!row.hadir) return;
-    const st = String(row.status_gizi || '').toLowerCase();
-    if (
-      st.includes('bgm') ||
-      st.includes('rujuk') ||
-      st.includes('stunting') ||
-      st.includes('buruk')
-    ) {
+    const cat = getStatusCategory(row.status_gizi, row.perlu_perhatian);
+    if (cat === 'bgm') {
       bgmRujukan += 1;
-    } else if (
-      st.includes('waspada') ||
-      st.includes('pantau') ||
-      st.includes('kurang') ||
-      row.perlu_perhatian
-    ) {
+    } else if (cat === 'waspada') {
       waspada += 1;
-    } else {
+    } else if (cat === 'normal') {
       giziBaik += 1;
     }
   });
@@ -63,7 +79,9 @@ function formatVitAPmt(imunisasiList = []) {
 
 function extractVitA(imunisasiList = []) {
   const list = Array.isArray(imunisasiList) ? imunisasiList : [];
-  const vit = list.find((item) => String(item).toLowerCase().includes('vitamin a'));
+  const vit = list.find((item) =>
+    String(item).toLowerCase().includes('vitamin a')
+  );
   return vit ? 'Ya' : 'Tidak';
 }
 
@@ -71,6 +89,197 @@ function extractPMT(imunisasiList = []) {
   const list = Array.isArray(imunisasiList) ? imunisasiList : [];
   const pmt = list.find((item) => String(item).toLowerCase().includes('pmt'));
   return pmt ? 'Ya' : 'Tidak';
+}
+
+// ---------- Styling Excel (xlsx-js-style) ----------
+
+const CELL_BORDER = {
+  top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+};
+
+const HEADER_BORDER = {
+  top: { style: 'thin', color: { rgb: '004F50' } },
+  bottom: { style: 'medium', color: { rgb: '004F50' } },
+  left: { style: 'thin', color: { rgb: '004F50' } },
+  right: { style: 'thin', color: { rgb: '004F50' } },
+};
+
+const TITLE_STYLE = {
+  font: { name: 'Calibri', sz: 14, bold: true, color: { rgb: 'FFFFFF' } },
+  fill: { patternType: 'solid', fgColor: { rgb: '006768' } },
+  alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+};
+
+const SUBTITLE_STYLE = {
+  font: { name: 'Calibri', sz: 10, italic: true, color: { rgb: '006768' } },
+  fill: { patternType: 'solid', fgColor: { rgb: 'E6F4F1' } },
+  alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+  border: {
+    bottom: { style: 'thin', color: { rgb: 'A7D7D0' } },
+  },
+};
+
+const HEADER_STYLE = {
+  font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+  fill: { patternType: 'solid', fgColor: { rgb: '006768' } },
+  alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+  border: HEADER_BORDER,
+};
+
+function buildDataCellStyle({
+  align = 'left',
+  zebra = false,
+  bold = false,
+  statusCategory = null,
+}) {
+  let fgColor = zebra ? 'F8FAFC' : 'FFFFFF';
+  let fontColor = '121C2A';
+  let isBold = bold;
+
+  if (statusCategory === 'normal') {
+    fgColor = 'DCFCE7';
+    fontColor = '166534';
+    isBold = true;
+  } else if (statusCategory === 'waspada') {
+    fgColor = 'FEF3C7';
+    fontColor = '92400E';
+    isBold = true;
+  } else if (statusCategory === 'bgm') {
+    fgColor = 'FEE2E2';
+    fontColor = '991B1B';
+    isBold = true;
+  } else if (statusCategory === 'muted') {
+    fgColor = 'F1F5F9';
+    fontColor = '475569';
+  }
+
+  return {
+    font: { name: 'Calibri', sz: 10, bold: isBold, color: { rgb: fontColor } },
+    fill: { patternType: 'solid', fgColor: { rgb: fgColor } },
+    alignment: { horizontal: align, vertical: 'center', wrapText: true },
+    border: CELL_BORDER,
+  };
+}
+
+function setCellStyle(ws, r, c, style) {
+  const addr = XLSX.utils.encode_cell({ r, c });
+  if (!ws[addr]) {
+    ws[addr] = { t: 's', v: '' };
+  }
+  ws[addr].s = style;
+}
+
+function computeAutoCols(aoa, startRow = 0, minWch = 8, maxWch = 44) {
+  const colCount = Math.max(
+    ...aoa.slice(startRow).map((row) => (Array.isArray(row) ? row.length : 0)),
+    1
+  );
+  const widths = new Array(colCount).fill(minWch);
+
+  for (let r = startRow; r < aoa.length; r += 1) {
+    const row = aoa[r];
+    if (!Array.isArray(row)) continue;
+    for (let c = 0; c < colCount; c += 1) {
+      const val = row[c];
+      if (val === null || val === undefined) continue;
+      const lines = String(val).split('\n');
+      const maxLine = Math.max(...lines.map((l) => l.length));
+      // Tambah margin ekstra +4 karakter agar teks seperti "Gizi Baik (Normal)" tidak terpotong
+      const needed = maxLine + 4;
+      if (needed > widths[c]) {
+        widths[c] = Math.min(needed, maxWch);
+      }
+    }
+  }
+
+  return widths.map((wch) => ({ wch }));
+}
+
+function applyStyledTableSheet(
+  ws,
+  aoa,
+  {
+    hasTitleBlock = true,
+    headerRowIndex = 2,
+    centerCols = [],
+    statusColIndex = -1,
+    rowMeta = [],
+  } = {}
+) {
+  const colCount = (aoa[headerRowIndex] || []).length;
+  const centerSet = new Set(centerCols);
+  const merges = [];
+  const rowsConfig = [];
+
+  if (hasTitleBlock && colCount > 1) {
+    // Baris 0: Judul utama (merged)
+    merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } });
+    for (let c = 0; c < colCount; c += 1) {
+      setCellStyle(ws, 0, c, TITLE_STYLE);
+    }
+    rowsConfig[0] = { hpt: 30 };
+
+    // Baris 1: Subjudul periode/wilayah (merged)
+    if (headerRowIndex >= 2) {
+      merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: colCount - 1 } });
+      for (let c = 0; c < colCount; c += 1) {
+        setCellStyle(ws, 1, c, SUBTITLE_STYLE);
+      }
+      rowsConfig[1] = { hpt: 21 };
+    }
+  }
+
+  // Baris header tabel
+  for (let c = 0; c < colCount; c += 1) {
+    setCellStyle(ws, headerRowIndex, c, HEADER_STYLE);
+  }
+  rowsConfig[headerRowIndex] = { hpt: 28 };
+
+  // Baris isi tabel
+  for (let r = headerRowIndex + 1; r < aoa.length; r += 1) {
+    const dataIdx = r - (headerRowIndex + 1);
+    const zebra = dataIdx % 2 === 1;
+    const meta = rowMeta[dataIdx];
+
+    if (meta && meta.isEmptyBanner && colCount > 1) {
+      merges.push({ s: { r, c: 0 }, e: { r, c: colCount - 1 } });
+      for (let c = 0; c < colCount; c += 1) {
+        setCellStyle(
+          ws,
+          r,
+          c,
+          buildDataCellStyle({ align: 'center', zebra: false, bold: false })
+        );
+      }
+      rowsConfig[r] = { hpt: 26 };
+      continue;
+    }
+
+    for (let c = 0; c < colCount; c += 1) {
+      const statusCategory =
+        c === statusColIndex && meta ? meta.statusCategory : null;
+      setCellStyle(
+        ws,
+        r,
+        c,
+        buildDataCellStyle({
+          align: centerSet.has(c) ? 'center' : 'left',
+          zebra,
+          statusCategory,
+        })
+      );
+    }
+    rowsConfig[r] = { hpt: 22 };
+  }
+
+  if (merges.length > 0) {
+    ws['!merges'] = merges;
+  }
+  ws['!cols'] = computeAutoCols(aoa, headerRowIndex);
+  ws['!rows'] = rowsConfig;
 }
 
 async function saveBase64WorkbookAndShare(workbook, fileName, dialogTitle) {
@@ -81,6 +290,13 @@ async function saveBase64WorkbookAndShare(workbook, fileName, dialogTitle) {
 
   const base64 = XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
   const file = new File(Paths.cache, fileName);
+  if (file.exists) {
+    try {
+      file.delete();
+    } catch {
+      // Abaikan jika gagal hapus cache lama, lanjutkan overwrite
+    }
+  }
   await file.write(base64, { encoding: 'base64' });
 
   await Sharing.shareAsync(file.uri, {
@@ -92,12 +308,8 @@ async function saveBase64WorkbookAndShare(workbook, fileName, dialogTitle) {
   return file.uri;
 }
 
-/**
- * Fungsi 1: Ekspor Rekap Lengkap (.xlsx) dengan 3 sheet:
- * - Ringkasan
- * - Data Pengukuran
- * - Perlu Perhatian
- */
+// ---------- Fungsi 1: Ekspor Rekap Lengkap (.xlsx) 3 Sheet ----------
+
 export async function exportRekapExcel({
   rows = [],
   bulan = 'Semua',
@@ -116,12 +328,16 @@ export async function exportRekapExcel({
   const hadirCount = rows.filter((r) => r.hadir).length;
   const counts = classifyGiziCounts(rows);
   const periodeLabel = `${bulan === 'ALL' ? 'Semua Bulan' : bulan} ${tahun}`;
+  const wilayahLabel = banjar === 'ALL' ? 'Semua Posyandu Banjar' : banjar;
 
-  // Sheet 1: Ringkasan
-  const ringkasanData = [
-    ['REKAPITULASI PELAYANAN POSYANDU', ''],
+  // --- Sheet 1: Ringkasan ---
+  const ringkasanAoa = [
+    ['REKAPITULASI PELAYANAN POSYANDU — POSKESDES SESANDAN', ''],
+    [`Periode: ${periodeLabel}  •  Wilayah: ${wilayahLabel}`, ''],
+    ['', ''],
+    ['INFORMASI LAPORAN', 'KETERANGAN'],
     ['Nama Poskesdes / Desa', namaPoskesdes],
-    ['Wilayah / Posyandu', banjar === 'ALL' ? 'Semua Posyandu Banjar' : banjar],
+    ['Wilayah / Posyandu', wilayahLabel],
     ['Periode Laporan', periodeLabel],
     ['Status Laporan', statusLaporan],
     ['', ''],
@@ -132,88 +348,208 @@ export async function exportRekapExcel({
     ['Jumlah Waspada / Gizi Kurang', counts.waspada],
     ['Jumlah BGM / Stunting / Rujukan', counts.bgmRujukan],
   ];
-  const wsRingkasan = XLSX.utils.aoa_to_sheet(ringkasanData);
-  wsRingkasan['!cols'] = [{ wch: 34 }, { wch: 32 }];
+  const wsRingkasan = XLSX.utils.aoa_to_sheet(ringkasanAoa);
+  wsRingkasan['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+  ];
+  setCellStyle(wsRingkasan, 0, 0, TITLE_STYLE);
+  setCellStyle(wsRingkasan, 0, 1, TITLE_STYLE);
+  setCellStyle(wsRingkasan, 1, 0, SUBTITLE_STYLE);
+  setCellStyle(wsRingkasan, 1, 1, SUBTITLE_STYLE);
 
-  // Sheet 2: Data Pengukuran
-  const pengukuranRows = rows.map((row, index) => ({
-    No: index + 1,
-    'Nama Balita': row.nama_balita || '-',
-    'Jenis Kelamin': row.jenis_kelamin === 'L' ? 'Laki-laki (L)' : 'Perempuan (P)',
-    'Tanggal Lahir': row.tanggal_lahir || '-',
-    'Umur (Bln)': row.umur_bulan ?? '-',
-    'Nama Orang Tua': row.nama_orang_tua || '-',
-    'Tanggal Kunjungan': row.tanggal || row.tanggalDisplay || '-',
-    'Berat Badan (kg)': row.hadir ? row.berat_badan : '-',
-    'Tinggi Badan (cm)': row.hadir ? row.tinggi_badan : '-',
-    'Lingkar Kepala/Lengan': row.hadir
-      ? `${row.lingkar_kepala || '-'} / ${row.lingkar_lengan || '-'} cm`
-      : '-',
-    'Status Gizi': row.status_gizi || '-',
-    'Vitamin A/PMT': formatVitAPmt(row.imunisasi_vitamin),
-    Catatan: row.catatan || '-',
-  }));
-  const wsPengukuran = XLSX.utils.json_to_sheet(pengukuranRows);
-  wsPengukuran['!cols'] = [
-    { wch: 5 },
-    { wch: 24 },
-    { wch: 15 },
-    { wch: 13 },
-    { wch: 11 },
-    { wch: 22 },
-    { wch: 16 },
-    { wch: 15 },
-    { wch: 16 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 30 },
+  // Header blok 1 & blok 2
+  [3, 9].forEach((hdrRow) => {
+    setCellStyle(wsRingkasan, hdrRow, 0, HEADER_STYLE);
+    setCellStyle(wsRingkasan, hdrRow, 1, HEADER_STYLE);
+  });
+
+  // Isi blok 1 (rows 4..7)
+  for (let r = 4; r <= 7; r += 1) {
+    const zebra = (r - 4) % 2 === 1;
+    setCellStyle(
+      wsRingkasan,
+      r,
+      0,
+      buildDataCellStyle({ align: 'left', zebra, bold: true })
+    );
+    setCellStyle(
+      wsRingkasan,
+      r,
+      1,
+      buildDataCellStyle({ align: 'left', zebra })
+    );
+  }
+
+  // Isi blok 2 (rows 10..14)
+  const indicatorRowStatus = {
+    12: 'normal',
+    13: 'waspada',
+    14: 'bgm',
+  };
+  for (let r = 10; r <= 14; r += 1) {
+    const zebra = (r - 10) % 2 === 1;
+    const statusCat = indicatorRowStatus[r] || null;
+    setCellStyle(
+      wsRingkasan,
+      r,
+      0,
+      buildDataCellStyle({ align: 'left', zebra, bold: true })
+    );
+    setCellStyle(
+      wsRingkasan,
+      r,
+      1,
+      buildDataCellStyle({
+        align: 'center',
+        zebra,
+        bold: true,
+        statusCategory: statusCat,
+      })
+    );
+  }
+
+  wsRingkasan['!cols'] = computeAutoCols(ringkasanAoa, 3, 28, 46);
+  wsRingkasan['!rows'] = [
+    { hpt: 30 },
+    { hpt: 21 },
+    { hpt: 10 },
+    { hpt: 26 },
+    { hpt: 22 },
+    { hpt: 22 },
+    { hpt: 22 },
+    { hpt: 22 },
+    { hpt: 10 },
+    { hpt: 26 },
+    { hpt: 23 },
+    { hpt: 23 },
+    { hpt: 23 },
+    { hpt: 23 },
+    { hpt: 23 },
   ];
 
-  // Sheet 3: Perlu Perhatian
-  const attentionRows = rows
-    .filter((row) => {
-      if (!row.hadir) return false;
-      const st = String(row.status_gizi || '').toLowerCase();
-      return (
-        row.perlu_perhatian ||
-        st.includes('waspada') ||
-        st.includes('bgm') ||
-        st.includes('stunting') ||
-        st.includes('kurang') ||
-        st.includes('rujuk')
-      );
-    })
-    .map((row, idx) => ({
-      No: idx + 1,
-      'Nama Balita': row.nama_balita || '-',
-      'Posyandu Banjar': row.banjar || '-',
-      'Umur (Bln)': row.umur_bulan ?? '-',
-      'Berat Badan (kg)': row.berat_badan,
-      'Tinggi Badan (cm)': row.tinggi_badan,
-      'Status Gizi': row.status_gizi || '-',
-      'Nama Orang Tua': row.nama_orang_tua || '-',
-      'Tindak Lanjut / Catatan': row.catatan || 'Rujuk pemantauan Meja 5 Bidan Desa',
-    }));
-
-  const wsPerluPerhatian =
-    attentionRows.length > 0
-      ? XLSX.utils.json_to_sheet(attentionRows)
-      : XLSX.utils.aoa_to_sheet([
-          ['Daftar Balita Perlu Perhatian (Waspada / BGM / Rujukan)'],
-          ['Tidak ada balita berstatus Waspada / BGM / Rujukan pada periode ini.'],
-        ]);
-  wsPerluPerhatian['!cols'] = [
-    { wch: 5 },
-    { wch: 24 },
-    { wch: 22 },
-    { wch: 11 },
-    { wch: 15 },
-    { wch: 16 },
-    { wch: 24 },
-    { wch: 22 },
-    { wch: 32 },
+  // --- Sheet 2: Data Pengukuran ---
+  const pengukuranHeader = [
+    'No',
+    'Nama Balita',
+    'Jenis Kelamin',
+    'Tanggal Lahir',
+    'Umur (Bln)',
+    'Nama Orang Tua',
+    'Tanggal Kunjungan',
+    'Berat Badan (kg)',
+    'Tinggi Badan (cm)',
+    'Lingkar Kepala/Lengan',
+    'Status Gizi',
+    'Vitamin A/PMT',
+    'Catatan',
   ];
+  const pengukuranMeta = [];
+  const pengukuranBody = rows.map((row, index) => {
+    pengukuranMeta.push({
+      statusCategory: getStatusCategory(row.status_gizi, row.perlu_perhatian),
+    });
+    return [
+      index + 1,
+      row.nama_balita || '-',
+      row.jenis_kelamin === 'L'
+        ? 'Laki-laki (L)'
+        : row.jenis_kelamin === 'P'
+        ? 'Perempuan (P)'
+        : row.jenis_kelamin || '-',
+      row.tanggal_lahir || '-',
+      row.umur_bulan ?? '-',
+      row.nama_orang_tua || '-',
+      row.tanggal || row.tanggalDisplay || '-',
+      row.hadir ? row.berat_badan : '-',
+      row.hadir ? row.tinggi_badan : '-',
+      row.hadir
+        ? `${row.lingkar_kepala || '-'} / ${row.lingkar_lengan || '-'} cm`
+        : '-',
+      row.status_gizi || '-',
+      formatVitAPmt(row.imunisasi_vitamin),
+      row.catatan || '-',
+    ];
+  });
+
+  const pengukuranAoa = [
+    ['DATA PENGUKURAN & ANTROPOMETRI BALITA — POSKESDES SESANDAN'],
+    [`Periode: ${periodeLabel}  •  Wilayah: ${wilayahLabel}`],
+    pengukuranHeader,
+    ...pengukuranBody,
+  ];
+  const wsPengukuran = XLSX.utils.aoa_to_sheet(pengukuranAoa);
+  applyStyledTableSheet(wsPengukuran, pengukuranAoa, {
+    hasTitleBlock: true,
+    headerRowIndex: 2,
+    centerCols: [0, 2, 3, 4, 6, 7, 8, 9, 10],
+    statusColIndex: 10,
+    rowMeta: pengukuranMeta,
+  });
+
+  // --- Sheet 3: Perlu Perhatian ---
+  const attentionHeader = [
+    'No',
+    'Nama Balita',
+    'Posyandu Banjar',
+    'Umur (Bln)',
+    'Berat Badan (kg)',
+    'Tinggi Badan (cm)',
+    'Status Gizi',
+    'Nama Orang Tua',
+    'Tindak Lanjut / Catatan',
+  ];
+  const attentionList = rows.filter((row) => {
+    if (!row.hadir) return false;
+    const cat = getStatusCategory(row.status_gizi, row.perlu_perhatian);
+    return cat === 'waspada' || cat === 'bgm';
+  });
+
+  const attentionMeta = [];
+  const attentionBody =
+    attentionList.length > 0
+      ? attentionList.map((row, idx) => {
+          attentionMeta.push({
+            statusCategory: getStatusCategory(
+              row.status_gizi,
+              row.perlu_perhatian
+            ),
+          });
+          return [
+            idx + 1,
+            row.nama_balita || '-',
+            row.banjar || '-',
+            row.umur_bulan ?? '-',
+            row.berat_badan,
+            row.tinggi_badan,
+            row.status_gizi || '-',
+            row.nama_orang_tua || '-',
+            row.catatan || 'Rujuk pemantauan Meja 5 Bidan Desa',
+          ];
+        })
+      : (() => {
+          attentionMeta.push({ isEmptyBanner: true });
+          return [
+            [
+              'Tidak ada balita berstatus Waspada / BGM / Rujukan pada periode ini.',
+            ],
+          ];
+        })();
+
+  const attentionAoa = [
+    ['DAFTAR BALITA PERLU PERHATIAN (WASPADA / BGM / RUJUKAN)'],
+    [`Periode: ${periodeLabel}  •  Wilayah: ${wilayahLabel}`],
+    attentionHeader,
+    ...attentionBody,
+  ];
+  const wsPerluPerhatian = XLSX.utils.aoa_to_sheet(attentionAoa);
+  applyStyledTableSheet(wsPerluPerhatian, attentionAoa, {
+    hasTitleBlock: true,
+    headerRowIndex: 2,
+    centerCols: [0, 3, 4, 5, 6],
+    statusColIndex: 6,
+    rowMeta: attentionMeta,
+  });
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, wsRingkasan, 'Ringkasan');
@@ -227,16 +563,11 @@ export async function exportRekapExcel({
   const tahunToken = sanitizeFileToken(tahun, '2026');
   const fileName = `Rekap_Posyandu_${bulanToken}_${tahunToken}.xlsx`;
 
-  return saveBase64WorkbookAndShare(
-    wb,
-    fileName,
-    `Bagikan ${fileName}`
-  );
+  return saveBase64WorkbookAndShare(wb, fileName, `Bagikan ${fileName}`);
 }
 
-/**
- * Fungsi 2: Ekspor Format Impor e-PPGBM (.xlsx) dengan 1 sheet bersih.
- */
+// ---------- Fungsi 2: Ekspor Format Impor e-PPGBM (.xlsx) ----------
+
 export async function exportFormatEPPGBM({
   rows = [],
   bulan = 'Semua',
@@ -249,6 +580,7 @@ export async function exportFormatEPPGBM({
     );
   }
 
+  // Baris 1 langsung nama kolom standar impor e-PPGBM tanpa judul tambahan
   const headers = [
     'NO',
     'NAMA_ANAK',
@@ -265,9 +597,12 @@ export async function exportFormatEPPGBM({
     'PMT',
   ];
 
-  const aoa = [
-    headers,
-    ...measuredRows.map((row, index) => [
+  const rowMeta = [];
+  const body = measuredRows.map((row, index) => {
+    rowMeta.push({
+      statusCategory: getStatusCategory(row.status_gizi, row.perlu_perhatian),
+    });
+    return [
       index + 1,
       row.nama_balita || '',
       row.jenis_kelamin || '',
@@ -281,25 +616,18 @@ export async function exportFormatEPPGBM({
       row.status_gizi || '',
       extractVitA(row.imunisasi_vitamin),
       extractPMT(row.imunisasi_vitamin),
-    ]),
-  ];
+    ];
+  });
 
+  const aoa = [headers, ...body];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [
-    { wch: 5 },
-    { wch: 24 },
-    { wch: 5 },
-    { wch: 13 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 13 },
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 11 },
-    { wch: 22 },
-    { wch: 8 },
-    { wch: 8 },
-  ];
+  applyStyledTableSheet(ws, aoa, {
+    hasTitleBlock: false,
+    headerRowIndex: 0,
+    centerCols: [0, 2, 3, 6, 7, 8, 9, 10, 11, 12],
+    statusColIndex: 10,
+    rowMeta,
+  });
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'e-PPGBM');
@@ -314,9 +642,8 @@ export async function exportFormatEPPGBM({
   return saveBase64WorkbookAndShare(wb, fileName, `Bagikan ${fileName}`);
 }
 
-/**
- * Fungsi 3: Ekspor Laporan Resmi PDF (.pdf) siap cetak dengan expo-print.
- */
+// ---------- Fungsi 3: Ekspor Laporan Resmi PDF (.pdf) A4 Landscape ----------
+
 export async function exportRekapPDF({
   rows = [],
   bulan = 'Semua',
@@ -335,7 +662,9 @@ export async function exportRekapPDF({
 
   const isAvailable = await Sharing.isAvailableAsync();
   if (!isAvailable) {
-    throw new Error('Fitur berbagi file PDF tidak tersedia pada perangkat ini.');
+    throw new Error(
+      'Fitur berbagi file PDF tidak tersedia pada perangkat ini.'
+    );
   }
 
   const hadirCount = rows.filter((r) => r.hadir).length;
@@ -350,26 +679,31 @@ export async function exportRekapPDF({
 
   const tableRowsHtml = rows
     .map((row, idx) => {
-      const statusLower = String(row.status_gizi || '').toLowerCase();
+      const cat = getStatusCategory(row.status_gizi, row.perlu_perhatian);
       const badgeClass =
-        statusLower.includes('bgm') ||
-        statusLower.includes('stunting') ||
-        statusLower.includes('rujuk')
+        cat === 'bgm'
           ? 'badge-danger'
-          : row.perlu_perhatian || statusLower.includes('waspada')
+          : cat === 'waspada'
           ? 'badge-warn'
+          : cat === 'muted'
+          ? 'badge-muted'
           : 'badge-normal';
       return `
         <tr>
           <td class="center">${idx + 1}</td>
-          <td><strong>${escapeHtml(row.nama_balita)}</strong><br/><span class="muted">${escapeHtml(row.nama_orang_tua || '-')}</span></td>
+          <td>
+            <div class="balita-name">${escapeHtml(row.nama_balita)}</div>
+            <div class="muted">Ortu: ${escapeHtml(row.nama_orang_tua || '-')} • ${escapeHtml(row.banjar || '-')}</div>
+          </td>
           <td class="center">${escapeHtml(row.jenis_kelamin || '-')}</td>
+          <td class="center">${escapeHtml(row.tanggal || row.tanggalDisplay || '-')}</td>
           <td class="center">${escapeHtml(row.umur_bulan)} bln</td>
-          <td class="center">${row.hadir ? escapeHtml(row.berat_badan) : '-'}</td>
-          <td class="center">${row.hadir ? escapeHtml(row.tinggi_badan) : '-'}</td>
+          <td class="center num">${row.hadir ? escapeHtml(row.berat_badan) : '-'}</td>
+          <td class="center num">${row.hadir ? escapeHtml(row.tinggi_badan) : '-'}</td>
           <td class="center">${row.hadir ? `${escapeHtml(row.lingkar_kepala || '-')} / ${escapeHtml(row.lingkar_lengan || '-')}` : '-'}</td>
           <td class="center"><span class="badge ${badgeClass}">${escapeHtml(row.status_gizi)}</span></td>
           <td>${escapeHtml(formatVitAPmt(row.imunisasi_vitamin))}</td>
+          <td>${escapeHtml(row.catatan || '-')}</td>
         </tr>
       `;
     })
@@ -381,55 +715,230 @@ export async function exportRekapPDF({
     <head>
       <meta charset="utf-8" />
       <style>
-        @page { size: A4; margin: 18mm 14mm; }
-        body { font-family: Helvetica, Arial, sans-serif; color: #121c2a; font-size: 11px; line-height: 1.45; }
-        .kop { border-bottom: 3px double #006768; padding-bottom: 10px; margin-bottom: 14px; text-align: center; }
-        .kop-org { font-size: 11px; letter-spacing: 1px; color: #3d4949; text-transform: uppercase; }
-        .kop-title { font-size: 18px; font-weight: bold; color: #006768; margin: 2px 0; }
-        .kop-addr { font-size: 10px; color: #525f5d; }
-        .doc-title { text-align: center; font-size: 14px; font-weight: bold; margin: 10px 0 4px; text-transform: uppercase; }
-        .doc-meta { text-align: center; font-size: 11px; color: #3d4949; margin-bottom: 14px; }
-        .summary-grid { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-        .summary-grid td { border: 1px solid #d5ede8; background: #f7f9fa; padding: 8px 10px; width: 20%; text-align: center; }
-        .sum-label { font-size: 9px; color: #525f5d; text-transform: uppercase; }
-        .sum-val { font-size: 15px; font-weight: bold; color: #006768; margin-top: 2px; }
-        table.data { width: 100%; border-collapse: collapse; margin-top: 6px; }
-        table.data th { background: #006768; color: #ffffff; padding: 7px 6px; font-size: 10px; text-align: left; border: 1px solid #006768; }
-        table.data td { border: 1px solid #dce5e4; padding: 6px; font-size: 10px; vertical-align: top; }
-        table.data tr:nth-child(even) td { background: #fafcfd; }
-        .center { text-align: center; }
-        .muted { font-size: 9px; color: #6d7979; }
-        .badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 9px; font-weight: bold; }
-        .badge-normal { background: #ecfdf5; color: #059669; }
-        .badge-warn { background: #fef3c7; color: #b45309; }
-        .badge-danger { background: #fef2f2; color: #ba1a1a; }
-        .sig-wrap { margin-top: 28px; width: 100%; }
-        .sig-box { float: right; width: 240px; text-align: center; font-size: 11px; }
-        .sig-space { height: 56px; }
-        .sig-name { font-weight: bold; text-decoration: underline; }
+        @page {
+          size: A4 landscape;
+          margin: 14mm;
+        }
+        * {
+          box-sizing: border-box;
+        }
+        body {
+          font-family: Helvetica, Arial, sans-serif;
+          color: #121c2a;
+          font-size: 10.5px;
+          line-height: 1.4;
+          margin: 0;
+          padding: 0;
+        }
+        .kop {
+          border-bottom: 4px double #006768;
+          padding-bottom: 8px;
+          margin-bottom: 12px;
+          text-align: center;
+        }
+        .kop-org {
+          font-size: 10px;
+          letter-spacing: 1px;
+          color: #3d4949;
+          text-transform: uppercase;
+          font-weight: bold;
+        }
+        .kop-title {
+          font-size: 19px;
+          font-weight: bold;
+          color: #006768;
+          margin: 3px 0 2px;
+          letter-spacing: 0.6px;
+        }
+        .kop-addr {
+          font-size: 9.5px;
+          color: #525f5d;
+        }
+        .doc-title {
+          text-align: center;
+          font-size: 13px;
+          font-weight: bold;
+          margin: 8px 0 3px;
+          text-transform: uppercase;
+          color: #121c2a;
+        }
+        .doc-meta {
+          text-align: center;
+          font-size: 10px;
+          color: #3d4949;
+          margin-bottom: 12px;
+        }
+        .summary-grid {
+          width: 100%;
+          border-collapse: collapse;
+          margin-bottom: 12px;
+        }
+        .summary-grid td {
+          border: 1px solid #cbd5e1;
+          background: #f4faf9;
+          padding: 7px 10px;
+          width: 20%;
+          text-align: center;
+        }
+        .sum-label {
+          font-size: 8.5px;
+          color: #475569;
+          text-transform: uppercase;
+          font-weight: bold;
+          letter-spacing: 0.3px;
+        }
+        .sum-val {
+          font-size: 15px;
+          font-weight: bold;
+          color: #006768;
+          margin-top: 2px;
+        }
+        .sum-val.ok { color: #15803d; }
+        .sum-val.warn { color: #b45309; }
+        .sum-val.danger { color: #b91c1c; }
+        table.data {
+          width: 100%;
+          border-collapse: collapse;
+          margin-top: 4px;
+        }
+        table.data thead {
+          display: table-header-group;
+        }
+        table.data tr {
+          page-break-inside: avoid;
+        }
+        table.data th {
+          background-color: #006768;
+          color: #ffffff;
+          padding: 7px 6px;
+          font-size: 9.5px;
+          font-weight: bold;
+          text-align: left;
+          border: 1px solid #004f50;
+        }
+        table.data th.center {
+          text-align: center;
+        }
+        table.data td {
+          border: 1px solid #cbd5e1;
+          padding: 6px;
+          font-size: 9.5px;
+          vertical-align: middle;
+        }
+        table.data tbody tr:nth-child(even) td {
+          background-color: #f4faf9;
+        }
+        .balita-name {
+          font-weight: bold;
+          color: #121c2a;
+        }
+        .center {
+          text-align: center;
+        }
+        .num {
+          font-weight: bold;
+        }
+        .muted {
+          font-size: 8.5px;
+          color: #64748b;
+          margin-top: 1px;
+        }
+        .badge {
+          display: inline-block;
+          padding: 2px 7px;
+          border-radius: 999px;
+          font-size: 8.5px;
+          font-weight: bold;
+          white-space: nowrap;
+        }
+        .badge-normal {
+          background-color: #dcfce7;
+          color: #166534;
+          border: 1px solid #bbf7d0;
+        }
+        .badge-warn {
+          background-color: #fef3c7;
+          color: #92400e;
+          border: 1px solid #fde68a;
+        }
+        .badge-danger {
+          background-color: #fee2e2;
+          color: #991b1b;
+          border: 1px solid #fecaca;
+        }
+        .badge-muted {
+          background-color: #f1f5f9;
+          color: #475569;
+          border: 1px solid #e2e8f0;
+        }
+        .sig-wrap {
+          margin-top: 22px;
+          width: 100%;
+          page-break-inside: avoid;
+        }
+        .sig-table {
+          width: 100%;
+          border-collapse: collapse;
+        }
+        .sig-note {
+          width: 65%;
+          vertical-align: bottom;
+          font-size: 9px;
+          color: #64748b;
+        }
+        .sig-box {
+          width: 35%;
+          text-align: center;
+          font-size: 10px;
+          vertical-align: top;
+        }
+        .sig-space {
+          height: 52px;
+        }
+        .sig-name {
+          font-weight: bold;
+          text-decoration: underline;
+          color: #121c2a;
+        }
       </style>
     </head>
     <body>
       <div class="kop">
-        <div class="kop-org">Pemerintah Kabupaten Tabanan • Puskesmas Tabanan</div>
+        <div class="kop-org">Pemerintah Kabupaten Tabanan • Dinas Kesehatan • Puskesmas Tabanan</div>
         <div class="kop-title">POSKESDES SESANDAN</div>
         <div class="kop-addr">Desa Sesandan, Kecamatan Tabanan, Kabupaten Tabanan, Bali • Sistem Informasi Pelayanan Posyandu (SIP)</div>
       </div>
 
-      <div class="doc-title">Laporan Rekapitulasi Pelayanan &amp; Antropometri Balita</div>
+      <div class="doc-title">Laporan Resmi Rekapitulasi Pelayanan &amp; Antropometri Balita</div>
       <div class="doc-meta">
         Wilayah: <strong>${escapeHtml(wilayahLabel)}</strong> &nbsp;|&nbsp;
         Periode: <strong>${escapeHtml(periodeLabel)}</strong> &nbsp;|&nbsp;
-        Status: <strong>${escapeHtml(statusLaporan)}</strong>
+        Status Laporan: <strong>${escapeHtml(statusLaporan)}</strong> &nbsp;|&nbsp;
+        Dicetak: <strong>${escapeHtml(tanggalCetak)}</strong>
       </div>
 
       <table class="summary-grid">
         <tr>
-          <td><div class="sum-label">Terdaftar</div><div class="sum-val">${totalTerdaftar || rows.length}</div></td>
-          <td><div class="sum-label">Hadir / Timbang</div><div class="sum-val">${hadirCount}</div></td>
-          <td><div class="sum-label">Gizi Baik</div><div class="sum-val">${counts.giziBaik}</div></td>
-          <td><div class="sum-label">Waspada</div><div class="sum-val">${counts.waspada}</div></td>
-          <td><div class="sum-label">BGM / Rujukan</div><div class="sum-val">${counts.bgmRujukan}</div></td>
+          <td>
+            <div class="sum-label">Total Balita</div>
+            <div class="sum-val">${totalTerdaftar || rows.length}</div>
+          </td>
+          <td>
+            <div class="sum-label">Hadir / Ditimbang</div>
+            <div class="sum-val">${hadirCount}</div>
+          </td>
+          <td>
+            <div class="sum-label">Gizi Baik</div>
+            <div class="sum-val ok">${counts.giziBaik}</div>
+          </td>
+          <td>
+            <div class="sum-label">Waspada</div>
+            <div class="sum-val warn">${counts.waspada}</div>
+          </td>
+          <td>
+            <div class="sum-label">BGM / Rujukan</div>
+            <div class="sum-val danger">${counts.bgmRujukan}</div>
+          </td>
         </tr>
       </table>
 
@@ -437,14 +946,16 @@ export async function exportRekapPDF({
         <thead>
           <tr>
             <th class="center" style="width:28px;">No</th>
-            <th>Nama Balita &amp; Ortu</th>
+            <th style="width:175px;">Nama Balita &amp; Orang Tua</th>
             <th class="center" style="width:28px;">JK</th>
+            <th class="center" style="width:72px;">Tgl Ukur</th>
             <th class="center" style="width:48px;">Umur</th>
-            <th class="center" style="width:48px;">BB (kg)</th>
-            <th class="center" style="width:52px;">TB (cm)</th>
+            <th class="center" style="width:52px;">BB (kg)</th>
+            <th class="center" style="width:54px;">TB (cm)</th>
             <th class="center" style="width:74px;">LiK / LiLA</th>
-            <th class="center" style="width:98px;">Status Gizi</th>
-            <th style="width:90px;">Vit A / PMT</th>
+            <th class="center" style="width:110px;">Status Gizi</th>
+            <th style="width:92px;">Vit A / PMT</th>
+            <th>Catatan</th>
           </tr>
         </thead>
         <tbody>
@@ -453,20 +964,36 @@ export async function exportRekapPDF({
       </table>
 
       <div class="sig-wrap">
-        <div class="sig-box">
-          <div>Sesandan, ${escapeHtml(tanggalCetak)}</div>
-          <div>Mengetahui,</div>
-          <div><strong>Bidan Desa Poskesdes Sesandan</strong></div>
-          <div class="sig-space"></div>
-          <div class="sig-name">${escapeHtml(namaBidan)}</div>
-          <div>NIP. ${escapeHtml(nipBidan)}</div>
-        </div>
+        <table class="sig-table">
+          <tr>
+            <td class="sig-note">
+              Dicetak otomatis melalui Aplikasi Posyandu Poskesdes Sesandan pada ${escapeHtml(tanggalCetak)}.<br/>
+              Standar penilaian status gizi mengacu pada kurva antropometri KMS Kemenkes RI / WHO.
+            </td>
+            <td class="sig-box">
+              <div>Sesandan, ${escapeHtml(tanggalCetak)}</div>
+              <div>Mengetahui,</div>
+              <div><strong>Bidan Desa Poskesdes Sesandan</strong></div>
+              <div class="sig-space"></div>
+              <div class="sig-name">${escapeHtml(namaBidan)}</div>
+              <div>NIP. ${escapeHtml(nipBidan)}</div>
+            </td>
+          </tr>
+        </table>
       </div>
     </body>
     </html>
   `;
 
-  const { uri } = await Print.printToFileAsync({ html });
+  const printResult = await Print.printToFileAsync({
+    html,
+    base64: false,
+  });
+
+  const rawUri = printResult?.uri;
+  if (!rawUri) {
+    throw new Error('Gagal membuat file PDF (URI hasil cetak kosong).');
+  }
 
   const bulanToken = sanitizeFileToken(
     bulan === 'ALL' ? 'SemuaBulan' : bulan,
@@ -475,23 +1002,27 @@ export async function exportRekapPDF({
   const tahunToken = sanitizeFileToken(tahun, '2026');
   const fileName = `Laporan_Posyandu_${bulanToken}_${tahunToken}.pdf`;
 
-  // Salin ke nama file yang rapi di cache agar mudah dikenali saat dibagikan
-  let shareUri = uri;
+  // Coba salin ke nama file yang rapi di cache; jika gagal, fallback langsung ke URI asli Print.printToFileAsync
+  let shareUri = rawUri;
   try {
-    const srcFile = new File(uri);
+    const srcFile = new File(rawUri);
     const destFile = new File(Paths.cache, fileName);
     if (destFile.exists) {
       destFile.delete();
     }
     srcFile.copy(destFile);
-    shareUri = destFile.uri;
+    if (destFile.exists && (destFile.size === undefined || destFile.size > 0)) {
+      shareUri = destFile.uri;
+    } else {
+      shareUri = rawUri;
+    }
   } catch {
-    shareUri = uri;
+    shareUri = rawUri;
   }
 
   await Sharing.shareAsync(shareUri, {
     mimeType: PDF_MIME,
-    dialogTitle: `Bagikan ${fileName}`,
+    dialogTitle: 'Bagikan Laporan Resmi PDF',
     UTI: PDF_UTI,
   });
 
