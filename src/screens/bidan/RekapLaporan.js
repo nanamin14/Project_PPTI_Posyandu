@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -18,6 +18,11 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BidanNavBar, { BidanHeader } from '../../components/BidanNavBar';
 import DataTableFilter from '../../components/DataTableFilter';
 import { hitungUmurBulan, usePosyandu } from '../../context/PosyanduContext';
+import {
+  exportFormatEPPGBM,
+  exportRekapExcel,
+  exportRekapPDF,
+} from '../../utils/exportLaporan';
 
 const COLORS = {
   background: '#FFFFFF',
@@ -70,6 +75,7 @@ export default function RekapLaporan() {
     riwayatKmsByBalita,
     laporanList,
     validasiLaporan,
+    currentUser,
   } = usePosyandu();
   const { width } = useWindowDimensions();
   const isTiny = width < 340;
@@ -87,6 +93,8 @@ export default function RekapLaporan() {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [pickerModal, setPickerModal] = useState(null); // { title, options, value, onSelect }
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportingType, setExportingType] = useState(null); // null | 'excel' | 'pdf' | 'eppgbm'
 
   const activeMonthNum = useMemo(() => {
     const found = BULAN_LIST.find((b) => b.value === appliedFilter.bulan);
@@ -121,13 +129,20 @@ export default function RekapLaporan() {
         rows.push({
           id: `${balita.id_balita}-${matchingVisit.id_kunjungan}`,
           nama_balita: balita.nama_balita,
+          jenis_kelamin: balita.jenis_kelamin || '-',
+          tanggal_lahir: balita.tanggal_lahir || '-',
+          nama_orang_tua: balita.nama_orang_tua || '-',
           banjar: balita.nama_posyandu,
+          tanggal: matchingVisit.tanggal || '-',
+          tanggalDisplay: matchingVisit.tanggalDisplay || '-',
           umur_bulan: matchingVisit.umur_bulan,
           berat_badan: matchingVisit.berat_badan,
           tinggi_badan: matchingVisit.tinggi_badan,
           lingkar_kepala: matchingVisit.lingkar_kepala,
           lingkar_lengan: matchingVisit.lingkar_lengan,
           status_gizi: matchingVisit.status_gizi || 'Gizi Baik (Normal)',
+          imunisasi_vitamin: matchingVisit.imunisasi_vitamin || [],
+          catatan: matchingVisit.catatan || '-',
           perlu_perhatian: Boolean(matchingVisit.perlu_perhatian),
           hadir: true,
         });
@@ -135,13 +150,20 @@ export default function RekapLaporan() {
         rows.push({
           id: `${balita.id_balita}-absent`,
           nama_balita: balita.nama_balita,
+          jenis_kelamin: balita.jenis_kelamin || '-',
+          tanggal_lahir: balita.tanggal_lahir || '-',
+          nama_orang_tua: balita.nama_orang_tua || '-',
           banjar: balita.nama_posyandu,
+          tanggal: '-',
+          tanggalDisplay: '-',
           umur_bulan: hitungUmurBulan(balita.tanggal_lahir),
           berat_badan: '-',
           tinggi_badan: '-',
           lingkar_kepala: '-',
           lingkar_lengan: '-',
           status_gizi: 'Belum Ditimbang',
+          imunisasi_vitamin: [],
+          catatan: 'Belum ditimbang pada periode ini',
           perlu_perhatian: false,
           hadir: false,
         });
@@ -196,40 +218,78 @@ export default function RekapLaporan() {
     });
   };
 
-  const buildReportExportText = (formatType = 'Ringkasan') => {
-    const header = [
-      `REKAP & LAPORAN POSYANDU (${formatType})`,
-      `Poskesdes Sesandan — Wilayah: ${
-        appliedFilter.banjar === 'ALL' ? 'Semua Banjar' : appliedFilter.banjar
-      }`,
-      `Periode: ${
-        appliedFilter.bulan === 'ALL' ? 'Semua Bulan' : appliedFilter.bulan
-      } ${appliedFilter.tahun}`,
-      `Status Laporan: ${reportStatus}`,
-      `Balita Ditimbang: ${summary.total} | Hadir: ${summary.hadir} (${summary.partisipasi}%) | Tidak Hadir: ${summary.tidakHadir}`,
-      '----------------------------------------',
-      'No;Nama Balita;Umur(bln);BB(kg);TB(cm);LiK(cm);LiLA(cm);Status Gizi',
-    ];
-    const body = rekapRows.map(
-      (r, idx) =>
-        `${idx + 1};${r.nama_balita};${r.umur_bulan};${r.berat_badan};${r.tinggi_badan};${r.lingkar_kepala};${r.lingkar_lengan};${r.status_gizi}`
-    );
-    return [...header, ...body].join('\n');
-  };
+  const totalTerdaftarWilayah = useMemo(() => {
+    if (appliedFilter.banjar === 'ALL') return balitaList.length;
+    return balitaList.filter((b) => b.nama_posyandu === appliedFilter.banjar)
+      .length;
+  }, [balitaList, appliedFilter.banjar]);
 
-  const handleShareReport = async (formatType) => {
+  const isExporting = Boolean(exportingType);
+
+  const buildExportPayload = () => ({
+    rows: rekapRows,
+    bulan: appliedFilter.bulan,
+    tahun: appliedFilter.tahun,
+    banjar: appliedFilter.banjar,
+    totalTerdaftar: totalTerdaftarWilayah,
+    statusLaporan: reportStatus,
+    namaBidan: currentUser?.namaLengkap || 'Bd. Ni Wayan Sariani, S.Tr.Keb',
+    nipBidan: currentUser?.nip || '19850312 201001 2 014',
+  });
+
+  const handleOpenExportModal = () => {
     if (rekapRows.length === 0) {
       Alert.alert(
-        'Belum Ada Data',
-        'Pilih periode atau banjar yang memiliki catatan penimbangan terlebih dahulu.'
+        'Data Periode Kosong',
+        `Belum ada data penimbangan pada periode ${
+          appliedFilter.bulan === 'ALL' ? 'Semua Bulan' : appliedFilter.bulan
+        } ${appliedFilter.tahun}. Pilih periode lain yang sudah memiliki data terlebih dahulu.`
       );
       return;
     }
-    const content = buildReportExportText(formatType);
+    setExportModalOpen(true);
+  };
+
+  const handleRunExport = async (type) => {
+    if (isExporting) return;
+
+    if (rekapRows.length === 0) {
+      Alert.alert(
+        'Data Periode Kosong',
+        `Belum ada data penimbangan pada periode ${
+          appliedFilter.bulan === 'ALL' ? 'Semua Bulan' : appliedFilter.bulan
+        } ${appliedFilter.tahun} untuk diekspor.`
+      );
+      return;
+    }
+
+    if (type === 'eppgbm' && !rekapRows.some((r) => r.hadir)) {
+      Alert.alert(
+        'Belum Ada Data Penimbangan',
+        'Format e-PPGBM memerlukan minimal 1 balita yang sudah ditimbang pada periode terpilih.'
+      );
+      return;
+    }
+
+    setExportModalOpen(false);
+    setExportingType(type);
     try {
-      await Share.share({ message: content });
-    } catch {
-      Alert.alert(`Ekspor ${formatType}`, content);
+      const payload = buildExportPayload();
+      if (type === 'excel') {
+        await exportRekapExcel(payload);
+      } else if (type === 'pdf') {
+        await exportRekapPDF(payload);
+      } else if (type === 'eppgbm') {
+        await exportFormatEPPGBM(payload);
+      }
+    } catch (error) {
+      Alert.alert(
+        'Gagal Mengekspor Laporan',
+        error?.message ||
+          'Terjadi kesalahan saat membuat file laporan. Silakan coba lagi.'
+      );
+    } finally {
+      setExportingType(null);
     }
   };
 
@@ -716,19 +776,27 @@ export default function RekapLaporan() {
                   <TouchableOpacity
                     style={[
                       styles.secondaryPanelBtn,
-                      !canActOnReport && styles.btnDisabled,
+                      (!canActOnReport || isExporting) && styles.btnDisabled,
                     ]}
-                    disabled={!canActOnReport}
-                    onPress={() => handleShareReport('PDF/CSV')}
+                    disabled={isExporting}
+                    onPress={handleOpenExportModal}
                     activeOpacity={0.85}
                   >
-                    <Ionicons
-                      name="share-social-outline"
-                      size={17}
-                      color={COLORS.primary}
-                    />
+                    {exportingType === 'excel' || exportingType === 'pdf' ? (
+                      <ActivityIndicator size="small" color={COLORS.primary} />
+                    ) : (
+                      <Ionicons
+                        name="share-social-outline"
+                        size={17}
+                        color={COLORS.primary}
+                      />
+                    )}
                     <Text style={styles.secondaryPanelBtnText}>
-                      Ekspor / Bagikan Laporan
+                      {exportingType === 'excel'
+                        ? 'Menyiapkan File Excel...'
+                        : exportingType === 'pdf'
+                        ? 'Menyiapkan Laporan PDF...'
+                        : 'Ekspor / Bagikan Laporan'}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -753,19 +821,25 @@ export default function RekapLaporan() {
                   <TouchableOpacity
                     style={[
                       styles.eppgbmBtn,
-                      !canActOnReport && styles.btnDisabled,
+                      (!canActOnReport || isExporting) && styles.btnDisabled,
                     ]}
-                    disabled={!canActOnReport}
-                    onPress={() => handleShareReport('Format e-PPGBM')}
+                    disabled={isExporting}
+                    onPress={() => handleRunExport('eppgbm')}
                     activeOpacity={0.85}
                   >
-                    <Ionicons
-                      name="copy-outline"
-                      size={16}
-                      color={COLORS.primary}
-                    />
+                    {exportingType === 'eppgbm' ? (
+                      <ActivityIndicator size="small" color={COLORS.primary} />
+                    ) : (
+                      <MaterialCommunityIcons
+                        name="microsoft-excel"
+                        size={17}
+                        color={COLORS.primary}
+                      />
+                    )}
                     <Text style={styles.eppgbmBtnText}>
-                      Bagikan Format e-PPGBM
+                      {exportingType === 'eppgbm'
+                        ? 'Menyiapkan Excel e-PPGBM...'
+                        : 'Bagikan Format e-PPGBM'}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -794,6 +868,115 @@ export default function RekapLaporan() {
       </ScrollView>
 
       <BidanNavBar activeTab="Rekap" />
+
+      {/* Export Format Options Modal */}
+      <Modal
+        visible={exportModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setExportModalOpen(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setExportModalOpen(false)}
+        >
+          <Pressable style={styles.exportModalCard} onPress={() => {}}>
+            <View style={styles.exportModalHeader}>
+              <View style={styles.flexOne}>
+                <Text style={styles.modalTitle}>Ekspor / Bagikan Laporan</Text>
+                <Text style={styles.exportModalSub}>
+                  Periode:{' '}
+                  {appliedFilter.bulan === 'ALL'
+                    ? 'Semua Bulan'
+                    : appliedFilter.bulan}{' '}
+                  {appliedFilter.tahun} • {rekapRows.length} data balita
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setExportModalOpen(false)}
+                style={styles.exportCloseBtn}
+                accessibilityLabel="Tutup pilihan ekspor"
+              >
+                <Ionicons name="close" size={20} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={styles.exportOptionCard}
+              onPress={() => handleRunExport('excel')}
+              activeOpacity={0.85}
+            >
+              <View
+                style={[
+                  styles.exportIconCircle,
+                  { backgroundColor: COLORS.emeraldSoft },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="file-excel-outline"
+                  size={24}
+                  color={COLORS.emerald}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.exportOptionTitle}>
+                  Excel Lengkap (.xlsx)
+                </Text>
+                <Text style={styles.exportOptionDesc}>
+                  3 sheet otomatis: Ringkasan, Data Pengukuran lengkap, dan
+                  daftar Balita Perlu Perhatian.
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.exportOptionCard}
+              onPress={() => handleRunExport('pdf')}
+              activeOpacity={0.85}
+            >
+              <View
+                style={[
+                  styles.exportIconCircle,
+                  { backgroundColor: '#FEE2E2' },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="file-pdf-box"
+                  size={24}
+                  color="#DC2626"
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.exportOptionTitle}>
+                  Laporan Resmi PDF (.pdf)
+                </Text>
+                <Text style={styles.exportOptionDesc}>
+                  Siap cetak dengan kop Poskesdes Sesandan, ringkasan bulanan,
+                  tabel antropometri, dan kolom tanda tangan Bidan Desa.
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.exportCancelBtn}
+              onPress={() => setExportModalOpen(false)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.exportCancelText}>Batal</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Picker Modal */}
       <Modal
@@ -1363,5 +1546,71 @@ const styles = StyleSheet.create({
   },
   modalOptionTextActive: {
     color: COLORS.primary,
+  },
+  exportModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+  },
+  exportModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  exportModalSub: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  exportCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 9999,
+    backgroundColor: COLORS.surfacePage,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 13,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfacePage,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  exportIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportOptionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  exportOptionDesc: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  exportCancelBtn: {
+    height: 42,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.slateSoft,
+    marginTop: 2,
+  },
+  exportCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
   },
 });
