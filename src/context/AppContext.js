@@ -7,11 +7,17 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '../services/api';
 import ToastBanner from '../components/ToastBanner';
 import ConfirmModal from '../components/ConfirmModal';
+import {
+  LEGACY_STORAGE_KEYS,
+  POSYANDU_DATA_KEY,
+  POSYANDU_SESSION_KEY,
+  getJsonItem,
+  removeStorageItem,
+  setJsonItem,
+} from '../utils/storage';
 import {
   INITIAL_BALITA_LIST,
   INITIAL_POSYANDU_LIST,
@@ -25,20 +31,64 @@ import {
   toIsoDate,
 } from './posyanduData';
 
-const SESSION_KEY = '@sip/session';
-const READ_NOTIF_KEY = '@sip/read_notifications';
+const DEFAULT_SNAPSHOT = {
+  usersList: SEED_USERS,
+  posyanduList: INITIAL_POSYANDU_LIST,
+  balitaList: INITIAL_BALITA_LIST,
+  kunjunganList: SEED_KUNJUNGAN,
+  laporanStatusMap: {},
+  readNotificationIds: [],
+};
+
+function mergeWithDefaults(raw = {}) {
+  const safe = raw && typeof raw === 'object' ? raw : {};
+  return {
+    usersList: Array.isArray(safe.usersList) ? safe.usersList : SEED_USERS,
+    posyanduList: Array.isArray(safe.posyanduList)
+      ? safe.posyanduList
+      : INITIAL_POSYANDU_LIST,
+    balitaList: Array.isArray(safe.balitaList)
+      ? safe.balitaList
+      : INITIAL_BALITA_LIST,
+    kunjunganList: Array.isArray(safe.kunjunganList)
+      ? safe.kunjunganList
+      : SEED_KUNJUNGAN,
+    laporanStatusMap:
+      safe.laporanStatusMap && typeof safe.laporanStatusMap === 'object'
+        ? safe.laporanStatusMap
+        : {},
+    readNotificationIds: Array.isArray(safe.readNotificationIds)
+      ? safe.readNotificationIds
+      : [],
+  };
+}
 
 const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
-  const [isReady, setIsReady] = useState(false);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const isHydratedRef = useRef(false);
+
   const [currentUser, setCurrentUser] = useState(null);
-  const [usersList, setUsersList] = useState(SEED_USERS);
-  const [posyanduList, setPosyanduList] = useState(INITIAL_POSYANDU_LIST);
-  const [balitaList, setBalitaList] = useState(INITIAL_BALITA_LIST);
-  const [kunjunganList, setKunjunganList] = useState(SEED_KUNJUNGAN);
-  const [laporanStatusMap, setLaporanStatusMap] = useState({});
-  const [readNotificationIds, setReadNotificationIds] = useState([]);
+  const [usersList, setUsersList] = useState(DEFAULT_SNAPSHOT.usersList);
+  const [posyanduList, setPosyanduList] = useState(
+    DEFAULT_SNAPSHOT.posyanduList
+  );
+  const [balitaList, setBalitaList] = useState(DEFAULT_SNAPSHOT.balitaList);
+  const [kunjunganList, setKunjunganList] = useState(
+    DEFAULT_SNAPSHOT.kunjunganList
+  );
+  const [laporanStatusMap, setLaporanStatusMap] = useState(
+    DEFAULT_SNAPSHOT.laporanStatusMap
+  );
+  const [readNotificationIds, setReadNotificationIds] = useState(
+    DEFAULT_SNAPSHOT.readNotificationIds
+  );
+
+  // Ref sinkron menyimpan snapshot terbaru agar setiap mutasi langsung menulis data utuh
+  // ke POSYANDU_DATA_KEY tanpa menunggu siklus useEffect (anti-hilang saat F5 seketika).
+  const dataRef = useRef({ ...DEFAULT_SNAPSHOT });
+
   const [toast, setToast] = useState(null);
   const [confirmConfig, setConfirmConfig] = useState(null);
   const toastTimerRef = useRef(null);
@@ -51,26 +101,23 @@ export function AppProvider({ children }) {
     setToast(null);
   }, []);
 
-  const showToast = useCallback(
-    (message, type = 'success', options = {}) => {
-      if (!message) return;
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
-      const duration = options.duration ?? 3400;
-      setToast({
-        id: Date.now(),
-        message,
-        type,
-        title: options.title || '',
-      });
-      toastTimerRef.current = setTimeout(() => {
-        setToast(null);
-        toastTimerRef.current = null;
-      }, duration);
-    },
-    []
-  );
+  const showToast = useCallback((message, type = 'success', options = {}) => {
+    if (!message) return;
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    const duration = options.duration ?? 3400;
+    setToast({
+      id: Date.now(),
+      message,
+      type,
+      title: options.title || '',
+    });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, duration);
+  }, []);
 
   const hideConfirm = useCallback(() => {
     setConfirmConfig(null);
@@ -88,85 +135,229 @@ export function AppProvider({ children }) {
     };
   }, []);
 
+  /**
+   * Commit mutasi data secara atomik: perbarui dataRef, state React,
+   * lalu langsung simpan ke POSYANDU_DATA_KEY (hanya setelah isHydrated === true).
+   */
+  const commitDataUpdate = useCallback((updater) => {
+    const prev = dataRef.current;
+    const partial = typeof updater === 'function' ? updater(prev) : updater;
+    const next = { ...prev, ...partial };
+    dataRef.current = next;
+
+    if (partial.usersList !== undefined) setUsersList(next.usersList);
+    if (partial.posyanduList !== undefined) setPosyanduList(next.posyanduList);
+    if (partial.balitaList !== undefined) setBalitaList(next.balitaList);
+    if (partial.kunjunganList !== undefined)
+      setKunjunganList(next.kunjunganList);
+    if (partial.laporanStatusMap !== undefined)
+      setLaporanStatusMap(next.laporanStatusMap);
+    if (partial.readNotificationIds !== undefined)
+      setReadNotificationIds(next.readNotificationIds);
+
+    if (isHydratedRef.current) {
+      setJsonItem(POSYANDU_DATA_KEY, next).catch(() => {});
+    }
+    return next;
+  }, []);
+
   // ---------------------------------------------------------------------
-  // Hydrate: pulihkan sesi + data dari AsyncStorage / server saat aplikasi dibuka
+  // Hydrate: baca data & sesi dari storage (dengan migrasi aman dari key lama).
+  // Dilarang keras menulis data default ke storage sebelum baca selesai.
   // ---------------------------------------------------------------------
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [
-          rawSession,
-          rawReadNotifs,
-          users,
-          posyandu,
-          balita,
-          kunjungan,
-          statusMap,
-        ] = await Promise.all([
-          AsyncStorage.getItem(SESSION_KEY),
-          AsyncStorage.getItem(READ_NOTIF_KEY),
-          api.manageUsers('list'),
-          api.getPosyandu(),
-          api.getBalita(),
-          api.getKunjungan(),
-          api.getLaporanStatus(),
-        ]);
-        if (cancelled) return;
-        setUsersList(users);
-        setPosyanduList(posyandu);
-        setBalitaList(balita);
-        setKunjunganList(kunjungan);
-        setLaporanStatusMap(statusMap || {});
-        if (rawReadNotifs) {
-          try {
-            const parsedIds = JSON.parse(rawReadNotifs);
-            if (Array.isArray(parsedIds)) setReadNotificationIds(parsedIds);
-          } catch {
-            // abaikan data rusak
+        // 1. Pulihkan sesi login (prioritaskan POSYANDU_SESSION_KEY, fallback key lama)
+        let savedSession = await getJsonItem(POSYANDU_SESSION_KEY);
+        if (!savedSession) {
+          const legacySession = await getJsonItem(LEGACY_STORAGE_KEYS.session);
+          if (legacySession?.currentUser) {
+            savedSession = legacySession;
+            await setJsonItem(POSYANDU_SESSION_KEY, legacySession);
           }
         }
-        if (rawSession) {
+
+        // 2. Pulihkan data utama dari POSYANDU_DATA_KEY (atau migrasi aman dari key lama)
+        const existingData = await getJsonItem(POSYANDU_DATA_KEY);
+        let hydratedSnapshot;
+        let shouldPersistAfterRead = false;
+
+        if (existingData && typeof existingData === 'object') {
+          hydratedSnapshot = mergeWithDefaults(existingData);
+          // Jika ada field baru yang belum ada di data lama, lengkapi tanpa menimpa data yang sudah ada
+          const hasMissingField = Object.keys(DEFAULT_SNAPSHOT).some(
+            (k) => existingData[k] === undefined
+          );
+          shouldPersistAfterRead = hasMissingField;
+        } else {
+          // Cek apakah ada data dari key versi lama (@sip/balita, dll.) agar tidak hilang
+          const [
+            legacyUsers,
+            legacyPosyandu,
+            legacyBalita,
+            legacyKunjungan,
+            legacyLaporanStatus,
+            legacyReadNotifs,
+          ] = await Promise.all([
+            getJsonItem(LEGACY_STORAGE_KEYS.users),
+            getJsonItem(LEGACY_STORAGE_KEYS.posyandu),
+            getJsonItem(LEGACY_STORAGE_KEYS.balita),
+            getJsonItem(LEGACY_STORAGE_KEYS.kunjungan),
+            getJsonItem(LEGACY_STORAGE_KEYS.laporanStatus),
+            getJsonItem(LEGACY_STORAGE_KEYS.readNotifications),
+          ]);
+
+          hydratedSnapshot = mergeWithDefaults({
+            usersList: Array.isArray(legacyUsers) ? legacyUsers : undefined,
+            posyanduList: Array.isArray(legacyPosyandu)
+              ? legacyPosyandu
+              : undefined,
+            balitaList: Array.isArray(legacyBalita) ? legacyBalita : undefined,
+            kunjunganList: Array.isArray(legacyKunjungan)
+              ? legacyKunjungan
+              : undefined,
+            laporanStatusMap:
+              legacyLaporanStatus && typeof legacyLaporanStatus === 'object'
+                ? legacyLaporanStatus
+                : undefined,
+            readNotificationIds: Array.isArray(legacyReadNotifs)
+              ? legacyReadNotifs
+              : undefined,
+          });
+          shouldPersistAfterRead = true;
+        }
+
+        // Jika mode online (Supabase/REST) aktif, sinkronkan dari server
+        if (api.getApiMode() !== 'local') {
           try {
-            const parsed = JSON.parse(rawSession);
-            if (parsed?.currentUser) setCurrentUser(parsed.currentUser);
-          } catch {
-            await AsyncStorage.removeItem(SESSION_KEY);
+            const [onlineUsers, onlinePosyandu, onlineBalita, onlineKunjungan] =
+              await Promise.all([
+                api.manageUsers('list'),
+                api.getPosyandu(),
+                api.getBalita(),
+                api.getKunjungan(),
+              ]);
+            hydratedSnapshot = mergeWithDefaults({
+              ...hydratedSnapshot,
+              usersList: Array.isArray(onlineUsers)
+                ? onlineUsers
+                : hydratedSnapshot.usersList,
+              posyanduList: Array.isArray(onlinePosyandu)
+                ? onlinePosyandu
+                : hydratedSnapshot.posyanduList,
+              balitaList: Array.isArray(onlineBalita)
+                ? onlineBalita
+                : hydratedSnapshot.balitaList,
+              kunjunganList: Array.isArray(onlineKunjungan)
+                ? onlineKunjungan
+                : hydratedSnapshot.kunjunganList,
+            });
+            shouldPersistAfterRead = true;
+          } catch (onlineErr) {
+            console.warn(
+              '[AppContext] Sinkronisasi online gagal, memakai data lokal:',
+              onlineErr?.message
+            );
           }
+        }
+
+        if (cancelled) return;
+
+        // Terapkan snapshot hasil baca ke ref & state
+        dataRef.current = hydratedSnapshot;
+        setUsersList(hydratedSnapshot.usersList);
+        setPosyanduList(hydratedSnapshot.posyanduList);
+        setBalitaList(hydratedSnapshot.balitaList);
+        setKunjunganList(hydratedSnapshot.kunjunganList);
+        setLaporanStatusMap(hydratedSnapshot.laporanStatusMap);
+        setReadNotificationIds(hydratedSnapshot.readNotificationIds);
+
+        if (savedSession?.currentUser) {
+          // Pastikan info currentUser selaras jika ada pembaruan di usersList
+          const freshUser =
+            hydratedSnapshot.usersList.find(
+              (u) => u.id === savedSession.currentUser.id
+            ) || savedSession.currentUser;
+          setCurrentUser(freshUser);
+        }
+
+        // Tandai terhidrasi SEBELUM menulis hasil migrasi/inisialisasi pertama kali
+        isHydratedRef.current = true;
+        if (shouldPersistAfterRead) {
+          await setJsonItem(POSYANDU_DATA_KEY, hydratedSnapshot);
         }
       } catch (error) {
-        console.warn('[AppContext] Gagal memuat data awal:', error.message);
+        console.warn('[AppContext] Gagal memuat data awal:', error?.message);
+        isHydratedRef.current = true;
       } finally {
-        if (!cancelled) setIsReady(true);
+        if (!cancelled) {
+          setIsHydrated(true);
+        }
       }
     })();
+
     return () => {
       cancelled = true;
     };
   }, []);
 
   // ---------------------------------------------------------------------
-  // Sesi autentikasi
+  // Sesi autentikasi (HANYA menyentuh POSYANDU_SESSION_KEY, TIDAK mereset data)
   // ---------------------------------------------------------------------
   const persistSession = async (user) => {
-    await AsyncStorage.setItem(
-      SESSION_KEY,
-      JSON.stringify({ currentUser: user, userRole: user.role })
-    );
+    await setJsonItem(POSYANDU_SESSION_KEY, {
+      currentUser: user,
+      userRole: user.role,
+    });
   };
 
   const login = async ({ identifier, password, role }) => {
-    const result = await api.loginUser({ identifier, password, role });
-    if (result.ok) {
-      setCurrentUser(result.user);
-      await persistSession(result.user);
+    // Jika mode online aktif, gunakan API server
+    if (api.getApiMode() !== 'local') {
+      const result = await api.loginUser({ identifier, password, role });
+      if (result.ok) {
+        setCurrentUser(result.user);
+        await persistSession(result.user);
+      }
+      return result;
     }
-    return result;
+
+    // Mode lokal: validasi langsung terhadap dataRef.current.usersList yang persisten
+    const clean = String(identifier || '').trim().toLowerCase();
+    const list = dataRef.current.usersList || SEED_USERS;
+    const matched = list.find(
+      (u) =>
+        u.role === role &&
+        (u.username.toLowerCase() === clean ||
+          (u.email || '').toLowerCase() === clean)
+    );
+    if (!matched) {
+      return {
+        ok: false,
+        message: 'Username/email tidak ditemukan untuk peran yang dipilih.',
+      };
+    }
+    if (matched.status !== 'Aktif') {
+      return {
+        ok: false,
+        message: 'Akun ini sedang dinonaktifkan oleh Bidan Desa.',
+      };
+    }
+    if (matched.password && password !== matched.password) {
+      return { ok: false, message: 'Kata sandi tidak sesuai.' };
+    }
+
+    setCurrentUser(matched);
+    await persistSession(matched);
+    return { ok: true, user: matched };
   };
 
   const loginDemo = async (role) => {
+    const list = dataRef.current.usersList || SEED_USERS;
     const target =
-      usersList.find((u) => u.role === role && u.status === 'Aktif') ||
+      list.find((u) => u.role === role && u.status === 'Aktif') ||
       SEED_USERS.find((u) => u.role === role);
     setCurrentUser(target);
     await persistSession(target);
@@ -174,27 +365,14 @@ export function AppProvider({ children }) {
   };
 
   const logout = async () => {
+    // HANYA hapus sesi login & reset currentUser. Dilarang menghapus POSYANDU_DATA_KEY!
     setCurrentUser(null);
-    try {
-      await AsyncStorage.removeItem(SESSION_KEY);
-    } catch {
-      // Abaikan error penyimpanan, sesi memori sudah dikosongkan
-    }
-    if (
-      Platform.OS === 'web' &&
-      typeof window !== 'undefined' &&
-      window.localStorage
-    ) {
-      try {
-        window.localStorage.removeItem(SESSION_KEY);
-      } catch {
-        // Abaikan jika localStorage dibatasi browser
-      }
-    }
+    await removeStorageItem(POSYANDU_SESSION_KEY);
+    await removeStorageItem(LEGACY_STORAGE_KEYS.session);
   };
 
   // ---------------------------------------------------------------------
-  // Pengguna & Posyandu (Kelola Pengguna Bidan)
+  // Pengguna & Posyandu (Kelola Pengguna Bidan) — simpan instan
   // ---------------------------------------------------------------------
   const tambahPengguna = ({
     namaLengkap,
@@ -220,50 +398,79 @@ export function AppProvider({ children }) {
       status: 'Aktif',
       password,
     };
-    setUsersList((prev) => [newUser, ...prev]);
-    api.manageUsers('create', newUser).catch(() => {});
+
+    commitDataUpdate((prev) => ({
+      usersList: [newUser, ...prev.usersList],
+    }));
+
+    if (api.getApiMode() !== 'local') {
+      api.manageUsers('create', newUser).catch(() => {});
+    }
     return newUser;
   };
 
   const editPengguna = (id, updates) => {
     const cleanUpdates = { ...updates };
     if (!cleanUpdates.password) delete cleanUpdates.password;
-    setUsersList((prev) =>
-      prev.map((u) => (u.id === id ? { ...u, ...cleanUpdates } : u))
-    );
-    setCurrentUser((prev) =>
-      prev && prev.id === id ? { ...prev, ...cleanUpdates } : prev
-    );
-    api.manageUsers('update', { id, ...cleanUpdates }).catch(() => {});
+
+    commitDataUpdate((prev) => ({
+      usersList: prev.usersList.map((u) =>
+        u.id === id ? { ...u, ...cleanUpdates } : u
+      ),
+    }));
+
+    setCurrentUser((prev) => {
+      if (prev && prev.id === id) {
+        const updatedSelf = { ...prev, ...cleanUpdates };
+        persistSession(updatedSelf).catch(() => {});
+        return updatedSelf;
+      }
+      return prev;
+    });
+
+    if (api.getApiMode() !== 'local') {
+      api.manageUsers('update', { id, ...cleanUpdates }).catch(() => {});
+    }
   };
 
   const toggleStatusPengguna = (id) => {
-    setUsersList((prev) =>
-      prev.map((u) =>
+    commitDataUpdate((prev) => ({
+      usersList: prev.usersList.map((u) =>
         u.id === id
           ? { ...u, status: u.status === 'Aktif' ? 'Nonaktif' : 'Aktif' }
           : u
-      )
-    );
-    api.manageUsers('toggle', { id }).catch(() => {});
+      ),
+    }));
+
+    if (api.getApiMode() !== 'local') {
+      api.manageUsers('toggle', { id }).catch(() => {});
+    }
   };
 
   const tambahPosyandu = ({ nama_posyandu, banjar, jadwal }) => {
+    const currentPos = dataRef.current.posyanduList || [];
     const nextId =
-      posyanduList.reduce((max, p) => Math.max(max, p.id_posyandu), 0) + 1;
+      currentPos.reduce((max, p) => Math.max(max, Number(p.id_posyandu) || 0), 0) +
+      1;
     const item = {
       id_posyandu: nextId,
       nama_posyandu: nama_posyandu.trim(),
       banjar: banjar.trim(),
       jadwal: (jadwal || '').trim() || 'Jadwal Bulanan Posyandu',
     };
-    setPosyanduList((prev) => [...prev, item]);
-    api.createPosyandu(item).catch(() => {});
+
+    commitDataUpdate((prev) => ({
+      posyanduList: [...prev.posyanduList, item],
+    }));
+
+    if (api.getApiMode() !== 'local') {
+      api.createPosyandu(item).catch(() => {});
+    }
     return item;
   };
 
   // ---------------------------------------------------------------------
-  // Balita & Kunjungan (diinput Kader)
+  // Balita & Kunjungan — simpan instan ke POSYANDU_DATA_KEY
   // ---------------------------------------------------------------------
   const tambahBalita = ({
     nama_balita,
@@ -271,23 +478,34 @@ export function AppProvider({ children }) {
     jenis_kelamin,
     nama_orang_tua,
   }) => {
+    const currentBalita = dataRef.current.balitaList || [];
+    const currentPos = dataRef.current.posyanduList || [];
     const nextId =
-      balitaList.reduce((max, item) => Math.max(max, item.id_balita), 0) + 1;
+      currentBalita.reduce(
+        (max, item) => Math.max(max, Number(item.id_balita) || 0),
+        0
+      ) + 1;
     const unit =
-      posyanduList.find((p) => p.nama_posyandu === currentUser?.posyandu) ||
-      posyanduList[0] ||
+      currentPos.find((p) => p.nama_posyandu === currentUser?.posyandu) ||
+      currentPos[0] ||
       POSYANDU_KADER;
     const newBalita = {
       id_balita: nextId,
       id_posyandu: unit.id_posyandu,
-      nama_balita,
-      tanggal_lahir,
+      nama_balita: nama_balita.trim(),
+      tanggal_lahir: tanggal_lahir.trim(),
       jenis_kelamin,
-      nama_orang_tua,
+      nama_orang_tua: nama_orang_tua.trim(),
       nama_posyandu: unit.banjar,
     };
-    setBalitaList((prev) => [newBalita, ...prev]);
-    api.createBalita(newBalita).catch(() => {});
+
+    commitDataUpdate((prev) => ({
+      balitaList: [newBalita, ...prev.balitaList],
+    }));
+
+    if (api.getApiMode() !== 'local') {
+      api.createBalita(newBalita).catch(() => {});
+    }
     return newBalita;
   };
 
@@ -308,7 +526,8 @@ export function AppProvider({ children }) {
     };
 
     if (updatedData.nama_posyandu) {
-      const unit = posyanduList.find(
+      const currentPos = dataRef.current.posyanduList || [];
+      const unit = currentPos.find(
         (p) =>
           p.banjar === updatedData.nama_posyandu ||
           p.nama_posyandu === updatedData.nama_posyandu
@@ -322,19 +541,15 @@ export function AppProvider({ children }) {
     }
 
     let updatedRecord = null;
-    setBalitaList((prev) =>
-      prev.map((item) => {
+    commitDataUpdate((prev) => ({
+      balitaList: prev.balitaList.map((item) => {
         if (String(item.id_balita) === String(id)) {
           updatedRecord = { ...item, ...cleanPatch };
           return updatedRecord;
         }
         return item;
-      })
-    );
-
-    // Sinkronkan identitas balita di riwayat kunjungan agar Beranda/Grafik/Laporan ikut terbarui
-    setKunjunganList((prev) =>
-      prev.map((k) =>
+      }),
+      kunjunganList: prev.kunjunganList.map((k) =>
         String(k.id_balita) === String(id)
           ? {
               ...k,
@@ -349,21 +564,28 @@ export function AppProvider({ children }) {
                 : {}),
             }
           : k
-      )
-    );
+      ),
+    }));
 
-    api.updateBalita(id, cleanPatch).catch(() => {});
+    if (api.getApiMode() !== 'local') {
+      api.updateBalita(id, cleanPatch).catch(() => {});
+    }
     return updatedRecord;
   };
 
   const deleteBalita = (id) => {
-    setBalitaList((prev) =>
-      prev.filter((item) => String(item.id_balita) !== String(id))
-    );
-    setKunjunganList((prev) =>
-      prev.filter((k) => String(k.id_balita) !== String(id))
-    );
-    api.deleteBalita(id).catch(() => {});
+    commitDataUpdate((prev) => ({
+      balitaList: prev.balitaList.filter(
+        (item) => String(item.id_balita) !== String(id)
+      ),
+      kunjunganList: prev.kunjunganList.filter(
+        (k) => String(k.id_balita) !== String(id)
+      ),
+    }));
+
+    if (api.getApiMode() !== 'local') {
+      api.deleteBalita(id).catch(() => {});
+    }
   };
 
   const tambahKunjungan = ({
@@ -424,42 +646,56 @@ export function AppProvider({ children }) {
     };
 
     if (id_kunjungan) {
-      setKunjunganList((prev) =>
-        prev.map((k) =>
+      commitDataUpdate((prev) => ({
+        kunjunganList: prev.kunjunganList.map((k) =>
           String(k.id_kunjungan) === String(id_kunjungan)
             ? { ...k, ...record }
             : k
-        )
-      );
-      api.updateKunjungan(id_kunjungan, record).catch(() => {});
+        ),
+      }));
+      if (api.getApiMode() !== 'local') {
+        api.updateKunjungan(id_kunjungan, record).catch(() => {});
+      }
     } else {
-      setKunjunganList((prev) => [record, ...prev]);
-      api.createKunjungan(record).catch(() => {});
+      commitDataUpdate((prev) => ({
+        kunjunganList: [record, ...prev.kunjunganList],
+      }));
+      if (api.getApiMode() !== 'local') {
+        api.createKunjungan(record).catch(() => {});
+      }
     }
     return record;
   };
 
   const updateKunjungan = (idKunjungan, updatedData) => {
     let updatedRecord = null;
-    setKunjunganList((prev) =>
-      prev.map((k) => {
+    commitDataUpdate((prev) => ({
+      kunjunganList: prev.kunjunganList.map((k) => {
         if (String(k.id_kunjungan) === String(idKunjungan)) {
           updatedRecord = { ...k, ...updatedData };
           return updatedRecord;
         }
         return k;
-      })
-    );
-    api.updateKunjungan(idKunjungan, updatedData).catch(() => {});
+      }),
+    }));
+
+    if (api.getApiMode() !== 'local') {
+      api.updateKunjungan(idKunjungan, updatedData).catch(() => {});
+    }
     return updatedRecord;
   };
 
   // ---------------------------------------------------------------------
-  // Validasi laporan oleh Bidan
+  // Validasi laporan oleh Bidan — simpan instan
   // ---------------------------------------------------------------------
   const validasiLaporan = (idLaporan, nextStatus = 'Tervalidasi') => {
-    setLaporanStatusMap((prev) => ({ ...prev, [idLaporan]: nextStatus }));
-    api.setLaporanStatus(idLaporan, nextStatus).catch(() => {});
+    commitDataUpdate((prev) => ({
+      laporanStatusMap: { ...prev.laporanStatusMap, [idLaporan]: nextStatus },
+    }));
+
+    if (api.getApiMode() !== 'local') {
+      api.setLaporanStatus(idLaporan, nextStatus).catch(() => {});
+    }
   };
 
   // ---------------------------------------------------------------------
@@ -470,14 +706,15 @@ export function AppProvider({ children }) {
     balitaList.forEach((b) => {
       map[b.id_balita] = [];
     });
-    // list newest-first -> balik agar urutan kronologis, lalu urutkan stabil
     [...kunjunganList].reverse().forEach((k) => {
       if (k.hadir === 0) return;
       if (!map[k.id_balita]) map[k.id_balita] = [];
       map[k.id_balita].push(k);
     });
     Object.keys(map).forEach((id) => {
-      map[id].sort((a, b) => (a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : 0));
+      map[id].sort((a, b) =>
+        a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : 0
+      );
     });
     return map;
   }, [balitaList, kunjunganList]);
@@ -506,7 +743,9 @@ export function AppProvider({ children }) {
     const pendingCount = laporanList.filter(
       (l) => l.status === 'Menunggu Validasi'
     ).length;
-    const attentionCount = kunjunganList.filter((k) => k.perlu_perhatian).length;
+    const attentionCount = kunjunganList.filter(
+      (k) => k.perlu_perhatian
+    ).length;
 
     if (isBidanRole) {
       const items = [];
@@ -539,7 +778,6 @@ export function AppProvider({ children }) {
       return items;
     }
 
-    // Notifikasi untuk Kader Posyandu
     const items = [
       {
         id: 'kader-jadwal-aktif',
@@ -568,36 +806,29 @@ export function AppProvider({ children }) {
     [notifications, readNotificationIds]
   );
 
-  const persistReadNotifs = useCallback((ids) => {
-    AsyncStorage.setItem(READ_NOTIF_KEY, JSON.stringify(ids)).catch(() => {});
-  }, []);
-
   const markNotificationRead = useCallback(
     (id) => {
       if (!id) return;
-      setReadNotificationIds((prev) => {
-        if (prev.includes(id)) return prev;
-        const next = [...prev, id];
-        persistReadNotifs(next);
-        return next;
-      });
+      if (dataRef.current.readNotificationIds.includes(id)) return;
+      commitDataUpdate((prev) => ({
+        readNotificationIds: [...prev.readNotificationIds, id],
+      }));
     },
-    [persistReadNotifs]
+    [commitDataUpdate]
   );
 
   const markAllNotificationsRead = useCallback(() => {
-    setReadNotificationIds((prev) => {
-      const merged = Array.from(
-        new Set([...prev, ...notifications.map((n) => n.id)])
-      );
-      if (merged.length === prev.length) return prev;
-      persistReadNotifs(merged);
-      return merged;
-    });
-  }, [notifications, persistReadNotifs]);
+    const allIds = notifications.map((n) => n.id);
+    const merged = Array.from(
+      new Set([...dataRef.current.readNotificationIds, ...allIds])
+    );
+    if (merged.length === dataRef.current.readNotificationIds.length) return;
+    commitDataUpdate({ readNotificationIds: merged });
+  }, [notifications, commitDataUpdate]);
 
   const value = {
-    isReady,
+    isReady: isHydrated,
+    isHydrated,
     currentUser,
     userRole: currentUser?.role || null,
     login,

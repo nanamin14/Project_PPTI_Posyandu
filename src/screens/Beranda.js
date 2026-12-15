@@ -395,23 +395,34 @@ export default function Beranda({ navigation, route }) {
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>Kunjungan Terakhir</Text>
-            <TouchableOpacity
-              style={styles.refreshDemoBtn}
-              onPress={handleToggleEmptyDemo}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              activeOpacity={0.75}
-            >
-              <Ionicons
-                name="refresh"
-                size={14}
-                color={COLORS.primaryDark}
-              />
-              <Text style={styles.sectionMetaLink}>
-                {kunjunganList.length > 0
-                  ? `${kunjunganList.length} tercatat • Mode Kosong`
-                  : 'Muat Contoh'}
-              </Text>
-            </TouchableOpacity>
+            {kunjunganHariIni.length > 0 ? (
+              <View style={styles.refreshDemoBtn}>
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={14}
+                  color={COLORS.primaryDark}
+                />
+                <Text style={styles.sectionMetaLink}>
+                  {groupedKunjungan.length} balita tercatat
+                </Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.refreshDemoBtn}
+                onPress={handleToggleEmptyDemo}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                activeOpacity={0.75}
+              >
+                <Ionicons
+                  name="refresh"
+                  size={14}
+                  color={COLORS.primaryDark}
+                />
+                <Text style={styles.sectionMetaLink}>
+                  {showSample ? 'Tutup Contoh' : 'Muat Contoh'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           {kunjunganList.length === 0 ? (
