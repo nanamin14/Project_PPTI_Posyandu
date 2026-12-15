@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
   useWindowDimensions,
@@ -39,9 +41,114 @@ export default function ProfilScreen({ navigation }) {
     balitaList,
     usersList,
     laporanList,
+    firebaseUrl,
+    cloudSyncStatus,
+    cloudSyncError,
+    lastSyncedAt,
+    saveAndConnectCloud,
+    syncNow,
+    disconnectCloud,
     showConfirm,
     showToast,
   } = usePosyandu();
+  const [cloudUrlInput, setCloudUrlInput] = useState(firebaseUrl || '');
+  const [cloudBusy, setCloudBusy] = useState(false);
+
+  useEffect(() => {
+    setCloudUrlInput(firebaseUrl || '');
+  }, [firebaseUrl]);
+
+  const handleSaveCloudUrl = async () => {
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    try {
+      const res = await saveAndConnectCloud(cloudUrlInput);
+      if (res.ok) {
+        if (res.mode === 'local') {
+          showToast('Beralih ke Mode Lokal (penyimpanan perangkat).', 'info');
+        } else {
+          showToast('Berhasil terhubung & tersinkron ke Firebase Cloud!', 'success');
+        }
+      } else {
+        showToast(res.error || 'Gagal menghubungkan ke Firebase.', 'error');
+      }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    if (cloudBusy) return;
+    setCloudBusy(true);
+    try {
+      const res = await syncNow();
+      if (res.ok) {
+        showToast('Sinkronisasi data cloud berhasil!', 'success');
+      } else {
+        showToast(res.error || 'Gagal menyinkronkan data.', 'error');
+      }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleDisconnectCloud = () => {
+    showConfirm({
+      title: 'Putuskan Sinkronisasi Cloud?',
+      message:
+        'Aplikasi akan kembali ke Mode Lokal. Data yang sudah tersimpan di perangkat tidak akan dihapus.',
+      confirmText: 'Putuskan',
+      cancelText: 'Batal',
+      destructive: true,
+      icon: 'cloud-offline-outline',
+      onConfirm: async () => {
+        await disconnectCloud();
+        setCloudUrlInput('');
+        showToast('Sinkronisasi cloud diputuskan (Mode Lokal aktif).', 'info');
+      },
+    });
+  };
+
+  const syncMeta = (() => {
+    if (cloudSyncStatus === 'synced') {
+      return {
+        label: 'Tersinkron',
+        bg: COLORS.emeraldSoft,
+        dot: COLORS.emerald,
+        text: '#065F46',
+      };
+    }
+    if (cloudSyncStatus === 'syncing') {
+      return {
+        label: 'Menyinkronkan...',
+        bg: '#E6F4F1',
+        dot: COLORS.primary,
+        text: COLORS.primary,
+      };
+    }
+    if (cloudSyncStatus === 'error') {
+      return {
+        label: 'Gagal Terhubung',
+        bg: COLORS.dangerSoft,
+        dot: COLORS.danger,
+        text: COLORS.danger,
+      };
+    }
+    return {
+      label: 'Mode Lokal / Belum Diatur',
+      bg: '#F1F5F9',
+      dot: '#64748B',
+      text: '#475569',
+    };
+  })();
+
+  const formattedLastSync = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : null;
   const { width } = useWindowDimensions();
   const isTablet = width >= 720;
 
@@ -221,6 +328,124 @@ export default function ProfilScreen({ navigation }) {
                 </View>
               )}
             </View>
+          </View>
+
+          {/* Kartu Sinkronisasi Cloud (Web & HP) */}
+          <View style={styles.cloudCard}>
+            <View style={styles.cloudHeaderRow}>
+              <View style={styles.cloudTitleWrap}>
+                <View style={styles.cloudIconCircle}>
+                  <Ionicons
+                    name={
+                      cloudSyncStatus === 'synced'
+                        ? 'cloud-done-outline'
+                        : cloudSyncStatus === 'error'
+                        ? 'cloud-offline-outline'
+                        : 'cloud-upload-outline'
+                    }
+                    size={18}
+                    color={COLORS.primary}
+                  />
+                </View>
+                <View style={styles.flexOne}>
+                  <Text style={styles.sectionTitle}>
+                    Sinkronisasi Cloud (Web &amp; HP)
+                  </Text>
+                  <Text style={styles.cloudSub}>
+                    Sinkronkan data dua arah via Firebase Realtime Database
+                  </Text>
+                </View>
+              </View>
+              <View
+                style={[styles.syncStatusPill, { backgroundColor: syncMeta.bg }]}
+              >
+                <View
+                  style={[styles.syncStatusDot, { backgroundColor: syncMeta.dot }]}
+                />
+                <Text
+                  style={[styles.syncStatusText, { color: syncMeta.text }]}
+                >
+                  {syncMeta.label}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.cloudInputLabel}>
+              URL Firebase Realtime Database
+            </Text>
+            <TextInput
+              style={styles.cloudInput}
+              placeholder="https://proyek-anda-default-rtdb.asia-southeast1.firebasedatabase.app"
+              placeholderTextColor={COLORS.textMuted}
+              value={cloudUrlInput}
+              onChangeText={setCloudUrlInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+
+            {cloudSyncError ? (
+              <Text style={styles.cloudErrorText}>{cloudSyncError}</Text>
+            ) : formattedLastSync && cloudSyncStatus === 'synced' ? (
+              <Text style={styles.cloudHintText}>
+                Terakhir tersinkron pukul {formattedLastSync} • Sinkron otomatis
+                tiap 4 detik
+              </Text>
+            ) : (
+              <Text style={styles.cloudHintText}>
+                Tempelkan URL Firebase yang sama di Web &amp; Expo Go agar data
+                otomatis sinkron antar perangkat.
+              </Text>
+            )}
+
+            <View style={styles.cloudBtnRow}>
+              <TouchableOpacity
+                style={[styles.cloudPrimaryBtn, cloudBusy && styles.btnDisabled]}
+                onPress={handleSaveCloudUrl}
+                disabled={cloudBusy}
+                activeOpacity={0.85}
+              >
+                {cloudBusy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Ionicons name="link-outline" size={16} color="#FFFFFF" />
+                )}
+                <Text style={styles.cloudPrimaryBtnText}>
+                  Simpan &amp; Hubungkan
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.cloudSecondaryBtn,
+                  (!firebaseUrl || cloudBusy) && styles.btnDisabled,
+                ]}
+                onPress={handleSyncNow}
+                disabled={!firebaseUrl || cloudBusy}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name="sync-outline"
+                  size={16}
+                  color={COLORS.primary}
+                />
+                <Text style={styles.cloudSecondaryBtnText}>
+                  Sinkronkan Sekarang
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {firebaseUrl ? (
+              <TouchableOpacity
+                style={styles.disconnectLink}
+                onPress={handleDisconnectCloud}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.disconnectLinkText}>
+                  Putuskan Cloud (Kembali ke Mode Lokal)
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           {/* Tombol Panduan Penggunaan */}
@@ -516,5 +741,137 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textMuted,
     marginTop: 1,
+  },
+  cloudCard: {
+    backgroundColor: COLORS.background,
+    borderRadius: 16,
+    padding: 16,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: COLORS.mintSoft,
+    ...CARD_SHADOW,
+  },
+  cloudHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  cloudTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 180,
+  },
+  cloudIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.mintLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cloudSub: {
+    fontSize: 11.5,
+    color: COLORS.textMuted,
+    marginTop: 1,
+  },
+  syncStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  syncStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+  },
+  syncStatusText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cloudInputLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  cloudInput: {
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    backgroundColor: COLORS.surfacePage,
+    paddingHorizontal: 12,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  cloudHintText: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: COLORS.textMuted,
+  },
+  cloudErrorText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.danger,
+    fontWeight: '600',
+  },
+  cloudBtnRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
+  cloudPrimaryBtn: {
+    flex: 1,
+    minWidth: 145,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  cloudPrimaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  cloudSecondaryBtn: {
+    flex: 1,
+    minWidth: 145,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: COLORS.mintLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  cloudSecondaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  btnDisabled: {
+    opacity: 0.5,
+  },
+  disconnectLink: {
+    alignSelf: 'center',
+    paddingVertical: 4,
+  },
+  disconnectLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.danger,
   },
 });

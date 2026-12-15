@@ -74,6 +74,7 @@ export function BidanHeader({
     unreadNotificationCount,
     markNotificationRead,
     markAllNotificationsRead,
+    cloudSyncStatus,
     showConfirm,
     showToast,
   } = usePosyandu();
@@ -140,6 +141,48 @@ export function BidanHeader({
               </Text>
             </View>
           )}
+
+          <TouchableOpacity
+            style={styles.syncHeaderPill}
+            onPress={() => navigation.navigate('ProfilScreen')}
+            activeOpacity={0.75}
+            accessibilityLabel="Status sinkronisasi cloud"
+          >
+            <Ionicons
+              name={
+                cloudSyncStatus === 'synced'
+                  ? 'cloud-done-outline'
+                  : cloudSyncStatus === 'error'
+                  ? 'cloud-offline-outline'
+                  : cloudSyncStatus === 'syncing'
+                  ? 'sync-outline'
+                  : 'phone-portrait-outline'
+              }
+              size={14}
+              color={
+                cloudSyncStatus === 'synced'
+                  ? COLORS.emerald
+                  : cloudSyncStatus === 'error'
+                  ? COLORS.danger
+                  : COLORS.primary
+              }
+            />
+            <View
+              style={[
+                styles.syncHeaderDot,
+                {
+                  backgroundColor:
+                    cloudSyncStatus === 'synced'
+                      ? COLORS.emerald
+                      : cloudSyncStatus === 'error'
+                      ? COLORS.danger
+                      : cloudSyncStatus === 'syncing'
+                      ? COLORS.primary
+                      : '#94A3B8',
+                },
+              ]}
+            />
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.notifBtn}
@@ -464,6 +507,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: COLORS.textPrimary,
+  },
+  syncHeaderPill: {
+    height: 34,
+    paddingHorizontal: 9,
+    borderRadius: 9999,
+    backgroundColor: COLORS.mintSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  syncHeaderDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 9999,
   },
   notifBtn: {
     width: 38,

@@ -7,9 +7,17 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState, Platform } from 'react-native';
 import * as api from '../services/api';
 import ToastBanner from '../components/ToastBanner';
 import ConfirmModal from '../components/ConfirmModal';
+import {
+  getSavedFirebaseUrl,
+  isValidFirebaseUrl,
+  normalizeFirebaseUrl,
+  saveFirebaseUrl,
+} from '../config/cloudConfig';
+import { fetchCloudData, pushCloudData } from '../services/cloudSync';
 import {
   LEGACY_STORAGE_KEYS,
   POSYANDU_DATA_KEY,
@@ -38,6 +46,7 @@ const DEFAULT_SNAPSHOT = {
   kunjunganList: SEED_KUNJUNGAN,
   laporanStatusMap: {},
   readNotificationIds: [],
+  updatedAt: 0,
 };
 
 function mergeWithDefaults(raw = {}) {
@@ -60,6 +69,7 @@ function mergeWithDefaults(raw = {}) {
     readNotificationIds: Array.isArray(safe.readNotificationIds)
       ? safe.readNotificationIds
       : [],
+    updatedAt: Number(safe.updatedAt) || 0,
   };
 }
 
@@ -88,6 +98,18 @@ export function AppProvider({ children }) {
   // Ref sinkron menyimpan snapshot terbaru agar setiap mutasi langsung menulis data utuh
   // ke POSYANDU_DATA_KEY tanpa menunggu siklus useEffect (anti-hilang saat F5 seketika).
   const dataRef = useRef({ ...DEFAULT_SNAPSHOT });
+
+  // State & Ref Sinkronisasi Cloud (Firebase Realtime Database REST API)
+  const [firebaseUrl, setFirebaseUrl] = useState('');
+  const [cloudSyncStatus, setCloudSyncStatus] = useState('local'); // 'local' | 'syncing' | 'synced' | 'error'
+  const [cloudSyncError, setCloudSyncError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState(0);
+
+  const firebaseUrlRef = useRef('');
+  const isSyncingWriteRef = useRef(false);
+  const activeWritesCountRef = useRef(0);
+  const isPollingRef = useRef(false);
+  const lastSyncedAtRef = useRef(0);
 
   const [toast, setToast] = useState(null);
   const [confirmConfig, setConfirmConfig] = useState(null);
@@ -135,31 +157,161 @@ export function AppProvider({ children }) {
     };
   }, []);
 
+  const applySnapshotToState = useCallback((snapshot, persistLocal = true) => {
+    const merged = mergeWithDefaults(snapshot);
+    dataRef.current = merged;
+    setUsersList(merged.usersList);
+    setPosyanduList(merged.posyanduList);
+    setBalitaList(merged.balitaList);
+    setKunjunganList(merged.kunjunganList);
+    setLaporanStatusMap(merged.laporanStatusMap);
+    setReadNotificationIds(merged.readNotificationIds);
+    if (merged.updatedAt) {
+      lastSyncedAtRef.current = merged.updatedAt;
+      setLastSyncedAt(merged.updatedAt);
+    }
+    if (persistLocal && isHydratedRef.current) {
+      setJsonItem(POSYANDU_DATA_KEY, merged).catch(() => {});
+    }
+    return merged;
+  }, []);
+
+  const pushSnapshotToCloud = useCallback(async (url, snapshot) => {
+    const cleanUrl = normalizeFirebaseUrl(url);
+    if (!cleanUrl) return { ok: false, error: 'URL Firebase belum diatur.' };
+
+    activeWritesCountRef.current += 1;
+    isSyncingWriteRef.current = true;
+    setCloudSyncStatus('syncing');
+
+    try {
+      const res = await pushCloudData(cleanUrl, snapshot);
+      if (res.ok) {
+        const ts = res.updatedAt || snapshot.updatedAt || Date.now();
+        lastSyncedAtRef.current = Math.max(lastSyncedAtRef.current, ts);
+        setLastSyncedAt(lastSyncedAtRef.current);
+        setCloudSyncStatus('synced');
+        setCloudSyncError('');
+      } else {
+        setCloudSyncStatus('error');
+        setCloudSyncError(res.error || 'Gagal mengunggah ke Firebase.');
+      }
+      return res;
+    } finally {
+      activeWritesCountRef.current = Math.max(
+        0,
+        activeWritesCountRef.current - 1
+      );
+      if (activeWritesCountRef.current === 0) {
+        isSyncingWriteRef.current = false;
+      }
+    }
+  }, []);
+
+  const syncWithCloud = useCallback(
+    async (targetUrl, { silent = false } = {}) => {
+      const cleanUrl = normalizeFirebaseUrl(
+        targetUrl !== undefined ? targetUrl : firebaseUrlRef.current
+      );
+      if (!cleanUrl) {
+        setCloudSyncStatus('local');
+        setCloudSyncError('');
+        return { ok: false, mode: 'local' };
+      }
+
+      if (isSyncingWriteRef.current) {
+        return { ok: true, skipped: true };
+      }
+
+      if (!silent) {
+        setCloudSyncStatus('syncing');
+      }
+
+      const remoteRes = await fetchCloudData(cleanUrl);
+      if (!remoteRes.ok) {
+        setCloudSyncStatus('error');
+        setCloudSyncError(remoteRes.error || 'Gagal terhubung ke Firebase.');
+        return remoteRes;
+      }
+
+      // Jika ada write baru yang mulai saat GET berlangsung, jangan timpa state lokal
+      if (isSyncingWriteRef.current) {
+        return { ok: true, skipped: true };
+      }
+
+      const remote = remoteRes.data;
+      const local = dataRef.current;
+      const localTs = Number(local.updatedAt || 0);
+      const remoteTs = Number(remote?.updatedAt || 0);
+
+      if (!remote || typeof remote !== 'object') {
+        // Cloud masih kosong -> unggah data lokal sebagai data awal cloud
+        const seeded = { ...local, updatedAt: localTs || Date.now() };
+        dataRef.current = seeded;
+        await setJsonItem(POSYANDU_DATA_KEY, seeded);
+        return pushSnapshotToCloud(cleanUrl, seeded);
+      }
+
+      if (remoteTs > localTs || (localTs === 0 && remoteTs > 0)) {
+        // Data cloud lebih baru -> perbarui state & cache lokal
+        const mergedRemote = mergeWithDefaults({
+          ...local,
+          ...remote,
+          updatedAt: remoteTs,
+        });
+        applySnapshotToState(mergedRemote, true);
+        setCloudSyncStatus('synced');
+        setCloudSyncError('');
+        return { ok: true, direction: 'pull', updatedAt: remoteTs };
+      }
+
+      if (localTs > remoteTs) {
+        // Data lokal lebih baru -> unggah ke cloud
+        return pushSnapshotToCloud(cleanUrl, local);
+      }
+
+      // Sudah sama-sama mutakhir
+      lastSyncedAtRef.current = Math.max(lastSyncedAtRef.current, remoteTs);
+      setLastSyncedAt(lastSyncedAtRef.current || Date.now());
+      setCloudSyncStatus('synced');
+      setCloudSyncError('');
+      return { ok: true, direction: 'noop', updatedAt: remoteTs };
+    },
+    [applySnapshotToState, pushSnapshotToCloud]
+  );
+
   /**
    * Commit mutasi data secara atomik: perbarui dataRef, state React,
-   * lalu langsung simpan ke POSYANDU_DATA_KEY (hanya setelah isHydrated === true).
+   * langsung simpan ke POSYANDU_DATA_KEY, lalu unggah ke Firebase jika terhubung.
    */
-  const commitDataUpdate = useCallback((updater) => {
-    const prev = dataRef.current;
-    const partial = typeof updater === 'function' ? updater(prev) : updater;
-    const next = { ...prev, ...partial };
-    dataRef.current = next;
+  const commitDataUpdate = useCallback(
+    (updater) => {
+      const prev = dataRef.current;
+      const partial = typeof updater === 'function' ? updater(prev) : updater;
+      const now = Date.now();
+      const next = { ...prev, ...partial, updatedAt: now };
+      dataRef.current = next;
 
-    if (partial.usersList !== undefined) setUsersList(next.usersList);
-    if (partial.posyanduList !== undefined) setPosyanduList(next.posyanduList);
-    if (partial.balitaList !== undefined) setBalitaList(next.balitaList);
-    if (partial.kunjunganList !== undefined)
-      setKunjunganList(next.kunjunganList);
-    if (partial.laporanStatusMap !== undefined)
-      setLaporanStatusMap(next.laporanStatusMap);
-    if (partial.readNotificationIds !== undefined)
-      setReadNotificationIds(next.readNotificationIds);
+      if (partial.usersList !== undefined) setUsersList(next.usersList);
+      if (partial.posyanduList !== undefined) setPosyanduList(next.posyanduList);
+      if (partial.balitaList !== undefined) setBalitaList(next.balitaList);
+      if (partial.kunjunganList !== undefined)
+        setKunjunganList(next.kunjunganList);
+      if (partial.laporanStatusMap !== undefined)
+        setLaporanStatusMap(next.laporanStatusMap);
+      if (partial.readNotificationIds !== undefined)
+        setReadNotificationIds(next.readNotificationIds);
 
-    if (isHydratedRef.current) {
-      setJsonItem(POSYANDU_DATA_KEY, next).catch(() => {});
-    }
-    return next;
-  }, []);
+      if (isHydratedRef.current) {
+        setJsonItem(POSYANDU_DATA_KEY, next).catch(() => {});
+        if (firebaseUrlRef.current) {
+          pushSnapshotToCloud(firebaseUrlRef.current, next).catch(() => {});
+        }
+      }
+      return next;
+    },
+    [pushSnapshotToCloud]
+  );
 
   // ---------------------------------------------------------------------
   // Hydrate: baca data & sesi dari storage (dengan migrasi aman dari key lama).
@@ -285,8 +437,20 @@ export function AppProvider({ children }) {
 
         // Tandai terhidrasi SEBELUM menulis hasil migrasi/inisialisasi pertama kali
         isHydratedRef.current = true;
+        lastSyncedAtRef.current = Number(hydratedSnapshot.updatedAt || 0);
+        if (hydratedSnapshot.updatedAt) {
+          setLastSyncedAt(hydratedSnapshot.updatedAt);
+        }
         if (shouldPersistAfterRead) {
           await setJsonItem(POSYANDU_DATA_KEY, hydratedSnapshot);
+        }
+
+        // 3. Muat URL Firebase tersimpan lalu sinkronkan dua arah jika tersedia
+        const savedCloudUrl = await getSavedFirebaseUrl();
+        if (!cancelled && savedCloudUrl) {
+          firebaseUrlRef.current = savedCloudUrl;
+          setFirebaseUrl(savedCloudUrl);
+          syncWithCloud(savedCloudUrl, { silent: false }).catch(() => {});
         }
       } catch (error) {
         console.warn('[AppContext] Gagal memuat data awal:', error?.message);
@@ -301,6 +465,85 @@ export function AppProvider({ children }) {
     return () => {
       cancelled = true;
     };
+  }, [syncWithCloud]);
+
+  // ---------------------------------------------------------------------
+  // Polling Otomatis 4 Detik (Web <-> Mobile Real-Time Sync) saat aktif
+  // ---------------------------------------------------------------------
+  useEffect(() => {
+    if (!isHydrated || !firebaseUrl) return undefined;
+
+    const tick = async () => {
+      if (isSyncingWriteRef.current || isPollingRef.current) return;
+      if (
+        Platform.OS === 'web' &&
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
+      if (Platform.OS !== 'web' && AppState.currentState !== 'active') {
+        return;
+      }
+
+      isPollingRef.current = true;
+      try {
+        await syncWithCloud(firebaseUrlRef.current, { silent: true });
+      } finally {
+        isPollingRef.current = false;
+      }
+    };
+
+    const intervalId = setInterval(tick, 4000);
+    return () => clearInterval(intervalId);
+  }, [isHydrated, firebaseUrl, syncWithCloud]);
+
+  // ---------------------------------------------------------------------
+  // Pengaturan Cloud Sync dari UI (ProfilScreen)
+  // ---------------------------------------------------------------------
+  const saveAndConnectCloud = useCallback(
+    async (rawUrl) => {
+      const clean = normalizeFirebaseUrl(rawUrl);
+      if (!clean) {
+        await saveFirebaseUrl('');
+        firebaseUrlRef.current = '';
+        setFirebaseUrl('');
+        setCloudSyncStatus('local');
+        setCloudSyncError('');
+        return { ok: true, mode: 'local' };
+      }
+      if (!isValidFirebaseUrl(clean)) {
+        const errMsg =
+          'Format URL Firebase tidak valid. Contoh: https://nama-proyek-default-rtdb.asia-southeast1.firebasedatabase.app';
+        setCloudSyncStatus('error');
+        setCloudSyncError(errMsg);
+        return { ok: false, error: errMsg };
+      }
+
+      await saveFirebaseUrl(clean);
+      firebaseUrlRef.current = clean;
+      setFirebaseUrl(clean);
+      return syncWithCloud(clean, { silent: false });
+    },
+    [syncWithCloud]
+  );
+
+  const syncNow = useCallback(async () => {
+    if (!firebaseUrlRef.current) {
+      return {
+        ok: false,
+        error: 'URL Firebase belum diatur. Masukkan URL terlebih dahulu.',
+      };
+    }
+    return syncWithCloud(firebaseUrlRef.current, { silent: false });
+  }, [syncWithCloud]);
+
+  const disconnectCloud = useCallback(async () => {
+    await saveFirebaseUrl('');
+    firebaseUrlRef.current = '';
+    setFirebaseUrl('');
+    setCloudSyncStatus('local');
+    setCloudSyncError('');
   }, []);
 
   // ---------------------------------------------------------------------
@@ -856,6 +1099,13 @@ export function AppProvider({ children }) {
     unreadNotificationCount,
     markNotificationRead,
     markAllNotificationsRead,
+    firebaseUrl,
+    cloudSyncStatus,
+    cloudSyncError,
+    lastSyncedAt,
+    saveAndConnectCloud,
+    syncNow,
+    disconnectCloud,
     showToast,
     hideToast,
     showConfirm,

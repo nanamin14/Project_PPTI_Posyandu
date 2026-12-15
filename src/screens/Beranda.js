@@ -97,6 +97,7 @@ export default function Beranda({ navigation, route }) {
     unreadNotificationCount,
     markNotificationRead,
     markAllNotificationsRead,
+    cloudSyncStatus,
     showToast,
   } = usePosyandu();
   const namaKader =
@@ -227,9 +228,39 @@ export default function Beranda({ navigation, route }) {
         </View>
 
         <View style={styles.headerRight}>
-          <View style={styles.headerStatusPill}>
-            <View style={styles.emeraldDot} />
-          </View>
+          <TouchableOpacity
+            style={styles.headerStatusPill}
+            onPress={handleOpenAkun}
+            activeOpacity={0.75}
+            accessibilityLabel="Status sinkronisasi cloud"
+          >
+            <Ionicons
+              name={
+                cloudSyncStatus === 'synced'
+                  ? 'cloud-done-outline'
+                  : cloudSyncStatus === 'error'
+                  ? 'cloud-offline-outline'
+                  : cloudSyncStatus === 'syncing'
+                  ? 'sync-outline'
+                  : 'phone-portrait-outline'
+              }
+              size={14}
+              color={
+                cloudSyncStatus === 'synced'
+                  ? COLORS.emerald
+                  : cloudSyncStatus === 'error'
+                  ? COLORS.danger
+                  : COLORS.primary
+              }
+            />
+            <View
+              style={[
+                styles.emeraldDot,
+                cloudSyncStatus === 'error' && { backgroundColor: COLORS.danger },
+                cloudSyncStatus === 'local' && { backgroundColor: '#94A3B8' },
+              ]}
+            />
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.notifButton}
