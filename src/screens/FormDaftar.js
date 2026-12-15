@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import DatePickerInput from '../components/DatePickerInput';
 import {
   POSYANDU_KADER,
   parseTanggalInput,
@@ -263,32 +264,21 @@ export default function FormDaftar({ navigation }) {
               <Text style={styles.label}>
                 Tanggal Lahir <Text style={styles.requiredMark}>*</Text>
               </Text>
-              <View
-                style={[
-                  styles.inputWithIcon,
-                  errors.tanggalLahir && styles.inputError,
-                ]}
-              >
-                <TextInput
-                  style={styles.inputInner}
-                  placeholder="DD/MM/YYYY (mis. 15/08/2025)"
-                  placeholderTextColor={COLORS.placeholder}
-                  value={tanggalLahir}
-                  onChangeText={handleTanggalChange}
-                  keyboardType="number-pad"
-                  maxLength={10}
-                />
-                <Ionicons
-                  name="calendar-outline"
-                  size={20}
-                  color={errors.tanggalLahir ? COLORS.danger : COLORS.primary}
-                />
-              </View>
+              <DatePickerInput
+                value={tanggalLahir}
+                onChangeText={(val) => {
+                  clearFieldError('tanggalLahir');
+                  setTanggalLahir(val);
+                }}
+                placeholder="DD/MM/YYYY (mis. 15/08/2025)"
+                hasError={Boolean(errors.tanggalLahir)}
+                modalTitle="Pilih Tanggal Lahir Balita"
+              />
               {errors.tanggalLahir ? (
                 <Text style={styles.errorText}>{errors.tanggalLahir}</Text>
               ) : (
                 <Text style={styles.helperText}>
-                  Ketik angka DDMMYYYY, format garis miring otomatis terisi.
+                  Ketik DD/MM/YYYY atau tekan ikon kalender untuk memilih tanggal.
                 </Text>
               )}
             </View>

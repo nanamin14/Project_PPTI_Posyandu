@@ -18,10 +18,12 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomNavBar from '../components/BottomNavBar';
 import BidanNavBar from '../components/BidanNavBar';
 import RiwayatKunjunganModal from '../components/RiwayatKunjunganModal';
+import DatePickerInput, { isoToSlashDate } from '../components/DatePickerInput';
 import {
   POSYANDU_KADER,
   formatTanggalLahirDisplay,
   hitungUmurBulan,
+  parseTanggalInput,
   usePosyandu,
 } from '../context/PosyanduContext';
 
@@ -113,7 +115,7 @@ export default function DataBalita({ navigation }) {
     setSelectedBalita(null);
     setEditingBalita(item);
     setEditNama(item.nama_balita || '');
-    setEditTglLahir(item.tanggal_lahir || '');
+    setEditTglLahir(isoToSlashDate(item.tanggal_lahir || ''));
     setEditGender(item.jenis_kelamin === 'P' ? 'P' : 'L');
     setEditOrtu(item.nama_orang_tua || '');
     setEditPosyandu(item.nama_posyandu || POSYANDU_KADER.banjar);
@@ -123,7 +125,6 @@ export default function DataBalita({ navigation }) {
   const handleSaveEdit = () => {
     if (!editingBalita) return;
     const cleanNama = editNama.trim();
-    const cleanTgl = editTglLahir.trim();
     const cleanOrtu = editOrtu.trim();
 
     if (cleanNama.length < 2) {
@@ -132,19 +133,14 @@ export default function DataBalita({ navigation }) {
       showToast(msg, 'error');
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanTgl)) {
-      const msg = 'Format tanggal lahir harus YYYY-MM-DD (contoh: 2024-05-12).';
-      setEditError(msg);
-      showToast(msg, 'error');
+
+    const parsedDate = parseTanggalInput(editTglLahir);
+    if (!parsedDate.valid) {
+      setEditError(parsedDate.error);
+      showToast(parsedDate.error, 'error');
       return;
     }
-    const parsedDate = new Date(cleanTgl);
-    if (Number.isNaN(parsedDate.getTime())) {
-      const msg = 'Tanggal lahir tidak valid.';
-      setEditError(msg);
-      showToast(msg, 'error');
-      return;
-    }
+
     if (cleanOrtu.length < 2) {
       const msg = 'Nama orang tua / wali minimal 2 karakter.';
       setEditError(msg);
@@ -154,7 +150,7 @@ export default function DataBalita({ navigation }) {
 
     updateBalita(editingBalita.id_balita, {
       nama_balita: cleanNama,
-      tanggal_lahir: cleanTgl,
+      tanggal_lahir: parsedDate.normalizedDate,
       jenis_kelamin: editGender,
       nama_orang_tua: cleanOrtu,
       ...(isBidan && editPosyandu ? { nama_posyandu: editPosyandu } : {}),
@@ -781,17 +777,17 @@ export default function DataBalita({ navigation }) {
                 />
 
                 <Text style={styles.editFieldLabel}>
-                  Tanggal Lahir (YYYY-MM-DD) *
+                  Tanggal Lahir (DD/MM/YYYY) *
                 </Text>
-                <TextInput
-                  style={styles.editInput}
+                <DatePickerInput
                   value={editTglLahir}
                   onChangeText={(val) => {
                     setEditTglLahir(val);
                     setEditError('');
                   }}
-                  placeholder="2024-05-12"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholder="DD/MM/YYYY (mis. 15/08/2025)"
+                  hasError={Boolean(editError && editError.toLowerCase().includes('tanggal'))}
+                  modalTitle="Ubah Tanggal Lahir Balita"
                 />
 
                 <Text style={styles.editFieldLabel}>Jenis Kelamin *</Text>
