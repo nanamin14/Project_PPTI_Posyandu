@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -19,6 +19,11 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BidanNavBar, { BidanHeader } from '../../components/BidanNavBar';
 import DataTableFilter from '../../components/DataTableFilter';
 import { usePosyandu } from '../../context/PosyanduContext';
+import {
+  exportPenggunaExcel,
+  exportPenggunaPDF,
+  previewCetakPenggunaPDF,
+} from '../../utils/exportLaporan';
 
 const COLORS = {
   background: '#FFFFFF',
@@ -51,6 +56,7 @@ const TABLE_COLUMNS = [
 
 export default function KelolaPengguna() {
   const {
+    currentUser,
     usersList,
     posyanduList,
     tambahPengguna,
@@ -79,6 +85,8 @@ export default function KelolaPengguna() {
     posyanduList[0]?.nama_posyandu || 'Posyandu Banjar Sesandan Kaja'
   );
   const [formError, setFormError] = useState('');
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportingType, setExportingType] = useState(null);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -208,27 +216,56 @@ export default function KelolaPengguna() {
     });
   };
 
-  const handleExportUsers = async () => {
-    const lines = [
-      'DAFTAR PENGGUNA SISTEM - POSKESDES SESANDAN',
-      ...filteredUsers.map(
-        (u, idx) =>
-          `${idx + 1}. ${u.namaLengkap} (@${u.username}) | ${
-            u.role === 'bidan' ? 'Bidan Desa' : 'Kader Posyandu'
-          } | ${u.posyandu} | ${u.status}`
-      ),
-    ].join('\n');
+  const handleExportUsers = () => {
+    if (filteredUsers.length === 0) {
+      showToast(
+        'Tidak ada data pengguna yang sesuai filter untuk diekspor.',
+        'warning'
+      );
+      return;
+    }
+    setExportModalOpen(true);
+  };
 
+  const handleRunUserExport = async (type) => {
+    if (exportingType) return;
+    if (filteredUsers.length === 0) {
+      showToast('Tidak ada data pengguna untuk diekspor.', 'warning');
+      return;
+    }
+
+    const wasOpen = exportModalOpen;
+    setExportModalOpen(false);
+    setExportingType(type);
     try {
-      await Share.share({ message: lines });
-    } catch {
-      showConfirm({
-        title: 'Daftar Pengguna',
-        message: lines,
-        confirmText: 'Tutup',
-        hideCancel: true,
-        icon: 'people-outline',
-      });
+      if (wasOpen && Platform.OS !== 'web') {
+        await new Promise((resolve) => setTimeout(resolve, 280));
+      }
+
+      const filterInfo = {
+        role: roleFilter,
+        posyandu: posyanduFilter,
+        namaBidan: currentUser?.namaLengkap || 'Bd. Ni Wayan Sariani, S.Tr.Keb',
+        nipBidan: currentUser?.nip || '19850312 201001 2 014',
+      };
+
+      if (type === 'excel') {
+        await exportPenggunaExcel(filteredUsers, filterInfo);
+        if (Platform.OS === 'web') {
+          showToast('File Excel Data Pengguna berhasil diunduh!', 'success');
+        }
+      } else if (type === 'pdf') {
+        await exportPenggunaPDF(filteredUsers, filterInfo);
+      } else if (type === 'print_pdf') {
+        await previewCetakPenggunaPDF(filteredUsers, filterInfo);
+      }
+    } catch (error) {
+      showToast(
+        error?.message || 'Gagal mengekspor data pengguna. Silakan coba lagi.',
+        'error'
+      );
+    } finally {
+      setExportingType(null);
     }
   };
 
@@ -498,14 +535,21 @@ export default function KelolaPengguna() {
               <TouchableOpacity
                 style={styles.exportBtn}
                 onPress={handleExportUsers}
+                disabled={Boolean(exportingType)}
                 activeOpacity={0.8}
               >
-                <Ionicons
-                  name="share-outline"
-                  size={17}
-                  color={COLORS.primary}
-                />
-                <Text style={styles.exportBtnText}>Ekspor Data</Text>
+                {exportingType ? (
+                  <ActivityIndicator size="small" color={COLORS.primary} />
+                ) : (
+                  <Ionicons
+                    name="share-outline"
+                    size={17}
+                    color={COLORS.primary}
+                  />
+                )}
+                <Text style={styles.exportBtnText}>
+                  {exportingType ? 'Menyiapkan...' : 'Ekspor Data'}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -828,6 +872,146 @@ export default function KelolaPengguna() {
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Modal Pilihan Ekspor Data Pengguna (Excel & PDF Resmi) */}
+      <Modal
+        visible={exportModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setExportModalOpen(false)}
+      >
+        <Pressable
+          style={styles.exportBackdrop}
+          onPress={() => setExportModalOpen(false)}
+        >
+          <Pressable style={styles.exportModalCard} onPress={() => {}}>
+            <View style={styles.exportModalHeader}>
+              <View style={styles.flexOne}>
+                <Text style={styles.exportModalTitle}>Ekspor Data Pengguna</Text>
+                <Text style={styles.exportModalSub}>
+                  {filteredUsers.length} pengguna sesuai filter terpilih
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setExportModalOpen(false)}
+                style={styles.exportCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={styles.exportOptionCard}
+              onPress={() => handleRunUserExport('excel')}
+              activeOpacity={0.85}
+            >
+              <View
+                style={[
+                  styles.exportIconCircle,
+                  { backgroundColor: COLORS.emeraldSoft },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="file-excel-outline"
+                  size={24}
+                  color={COLORS.emerald}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.exportOptionTitle}>
+                  Excel Lengkap (.xlsx)
+                </Text>
+                <Text style={styles.exportOptionDesc}>
+                  Tabel pengguna berformat rapi (header hijau toska, status
+                  warna Aktif/Nonaktif, &amp; sheet Ringkasan).
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.exportOptionCard}
+              onPress={() => handleRunUserExport('pdf')}
+              activeOpacity={0.85}
+            >
+              <View
+                style={[
+                  styles.exportIconCircle,
+                  { backgroundColor: COLORS.dangerSoft },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name="file-pdf-box"
+                  size={24}
+                  color="#DC2626"
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.exportOptionTitle}>
+                  Laporan Resmi PDF (.pdf)
+                </Text>
+                <Text style={styles.exportOptionDesc}>
+                  {Platform.OS === 'web'
+                    ? 'Buka pratinjau cetak A4 Landscape resmi dengan kop Poskesdes Sesandan & pilih Save as PDF.'
+                    : 'Format A4 Landscape resmi dengan kop Poskesdes Sesandan & tanda tangan Bidan Desa.'}
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
+
+            {Platform.OS !== 'web' && (
+              <TouchableOpacity
+                style={styles.exportOptionCard}
+                onPress={() => handleRunUserExport('print_pdf')}
+                activeOpacity={0.85}
+              >
+                <View
+                  style={[
+                    styles.exportIconCircle,
+                    { backgroundColor: COLORS.blueSoft },
+                  ]}
+                >
+                  <Ionicons
+                    name="print-outline"
+                    size={22}
+                    color={COLORS.primary}
+                  />
+                </View>
+                <View style={styles.flexOne}>
+                  <Text style={styles.exportOptionTitle}>
+                    Cetak / Simpan PDF ke HP
+                  </Text>
+                  <Text style={styles.exportOptionDesc}>
+                    Buka pratinjau tabel PDF langsung di dialog cetak HP dan
+                    pilih Save as PDF.
+                  </Text>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={18}
+                  color={COLORS.textMuted}
+                />
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={styles.exportCancelBtn}
+              onPress={() => setExportModalOpen(false)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.exportCancelText}>Batal</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );
@@ -1337,5 +1521,85 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  exportBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(18, 28, 42, 0.48)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  exportModalCard: {
+    width: '100%',
+    maxWidth: 440,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+  },
+  exportModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  exportModalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  exportModalSub: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  exportCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 9999,
+    backgroundColor: COLORS.surfacePage,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 13,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfacePage,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  exportIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportOptionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  exportOptionDesc: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  exportCancelBtn: {
+    height: 42,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.slateSoft,
+    marginTop: 2,
+  },
+  exportCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
   },
 });

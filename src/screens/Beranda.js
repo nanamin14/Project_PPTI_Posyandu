@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomNavBar from '../components/BottomNavBar';
+import RiwayatKunjunganModal from '../components/RiwayatKunjunganModal';
 import {
   formatTanggalIndonesia,
   usePosyandu,
@@ -86,7 +87,18 @@ export default function Beranda({ navigation, route }) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 360;
   const isTablet = width >= 720;
-  const { currentUser, kunjunganHariIni, showToast } = usePosyandu();
+  const {
+    currentUser,
+    balitaList,
+    kunjunganList: allKunjunganList,
+    kunjunganHariIni,
+    notifications,
+    readNotificationIds,
+    unreadNotificationCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    showToast,
+  } = usePosyandu();
   const namaKader =
     currentUser?.namaLengkap || route?.params?.namaLengkap || 'Rado';
   const [showSample, setShowSample] = useState(false);
@@ -96,9 +108,38 @@ export default function Beranda({ navigation, route }) {
       : showSample
       ? SAMPLE_KUNJUNGAN_HARI_INI
       : [];
-  const [hasUnreadNotif, setHasUnreadNotif] = useState(true);
   const [notifModalVisible, setNotifModalVisible] = useState(false);
-  const [selectedKunjungan, setSelectedKunjungan] = useState(null);
+  const [selectedHistoryTarget, setSelectedHistoryTarget] = useState(null);
+
+  // Kelompokkan Kunjungan Terakhir per balitaId agar setiap balita hanya muncul 1x (pengukuran terbaru)
+  const groupedKunjungan = useMemo(() => {
+    const byBalita = new Map();
+    kunjunganList.forEach((rec) => {
+      const key = String(rec.id_balita);
+      if (!byBalita.has(key)) {
+        const matchedBalita = balitaList.find(
+          (b) => String(b.id_balita) === key
+        );
+        const fullHistory =
+          kunjunganHariIni.length > 0
+            ? allKunjunganList.filter((k) => String(k.id_balita) === key)
+            : kunjunganList.filter((k) => String(k.id_balita) === key);
+        byBalita.set(key, {
+          latest: rec,
+          totalCount: Math.max(fullHistory.length, 1),
+          balita: matchedBalita || {
+            id_balita: rec.id_balita,
+            nama_balita: rec.nama_balita,
+            nama_orang_tua: rec.nama_orang_tua,
+            jenis_kelamin: rec.jenis_kelamin,
+            umur_bulan: rec.umur_bulan,
+          },
+          history: fullHistory.length > 0 ? fullHistory : [rec],
+        });
+      }
+    });
+    return Array.from(byBalita.values());
+  }, [kunjunganList, kunjunganHariIni.length, allKunjunganList, balitaList]);
 
   const tanggalHariIni = useMemo(() => formatTanggalIndonesia(new Date()), []);
 
@@ -154,7 +195,7 @@ export default function Beranda({ navigation, route }) {
   };
 
   const handleToggleNotifikasi = () => {
-    setHasUnreadNotif(false);
+    markAllNotificationsRead();
     setNotifModalVisible(true);
   };
 
@@ -201,7 +242,9 @@ export default function Beranda({ navigation, route }) {
               size={22}
               color={COLORS.textPrimary}
             />
-            {hasUnreadNotif && <View style={styles.notifBadgeDot} />}
+            {unreadNotificationCount > 0 && (
+              <View style={styles.notifBadgeDot} />
+            )}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -400,11 +443,13 @@ export default function Beranda({ navigation, route }) {
             </View>
           ) : (
             <View style={styles.visitList}>
-              {kunjunganList.map((item) => (
+              {groupedKunjungan.map((group) => {
+                const item = group.latest;
+                return (
                 <TouchableOpacity
-                  key={item.id_kunjungan}
+                  key={String(item.id_balita)}
                   style={[styles.card, styles.visitCard]}
-                  onPress={() => setSelectedKunjungan(item)}
+                  onPress={() => setSelectedHistoryTarget(group)}
                   activeOpacity={0.85}
                 >
                   <View style={styles.visitCardTop}>
@@ -486,8 +531,29 @@ export default function Beranda({ navigation, route }) {
                       </Text>
                     </View>
                   </View>
+
+                  <View style={styles.historyFooterRow}>
+                    <View style={styles.historyCountPill}>
+                      <Ionicons
+                        name="time-outline"
+                        size={13}
+                        color={COLORS.primary}
+                      />
+                      <Text style={styles.historyCountText}>
+                        {group.totalCount > 1
+                          ? `${group.totalCount} kunjungan • Lihat Riwayat`
+                          : 'Lihat Riwayat Kunjungan'}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={15}
+                      color={COLORS.primary}
+                    />
+                  </View>
                 </TouchableOpacity>
-              ))}
+                );
+              })}
             </View>
           )}
         </View>
@@ -533,69 +599,42 @@ export default function Beranda({ navigation, route }) {
                 <Ionicons name="close" size={22} color={COLORS.textSecondary} />
               </TouchableOpacity>
             </View>
-            {NOTIFIKASI_DUMMY.map((notif) => (
-              <View key={notif.id} style={styles.notifItem}>
-                <Text style={styles.notifItemTitle}>{notif.judul}</Text>
-                <Text style={styles.notifItemDesc}>{notif.deskripsi}</Text>
-                <Text style={styles.notifItemTime}>{notif.waktu}</Text>
-              </View>
-            ))}
+            {notifications.map((notif) => {
+              const isRead = readNotificationIds.includes(notif.id);
+              return (
+                <TouchableOpacity
+                  key={notif.id}
+                  style={styles.notifItem}
+                  onPress={() => markNotificationRead(notif.id)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.notifItemTop}>
+                    <Text style={styles.notifItemTitle}>{notif.judul}</Text>
+                    {!isRead && <View style={styles.notifUnreadDot} />}
+                  </View>
+                  <Text style={styles.notifItemDesc}>{notif.deskripsi}</Text>
+                  <Text style={styles.notifItemTime}>{notif.waktu}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </Pressable>
         </Pressable>
       </Modal>
 
-      <Modal
-        visible={Boolean(selectedKunjungan)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSelectedKunjungan(null)}
-      >
-        <Pressable
-          style={styles.modalBackdrop}
-          onPress={() => setSelectedKunjungan(null)}
-        >
-          {selectedKunjungan && (
-            <Pressable style={styles.modalCard} onPress={() => {}}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>
-                  {selectedKunjungan.nama_balita}
-                </Text>
-                <TouchableOpacity onPress={() => setSelectedKunjungan(null)}>
-                  <Ionicons
-                    name="close"
-                    size={22}
-                    color={COLORS.textSecondary}
-                  />
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.detailSub}>
-                Orang Tua: {selectedKunjungan.nama_orang_tua} • Umur:{' '}
-                {selectedKunjungan.umur_bulan} bulan
-              </Text>
-              <Text style={styles.detailNote}>{selectedKunjungan.catatan}</Text>
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={styles.modalPrimaryBtn}
-                  onPress={() => {
-                    const target = selectedKunjungan;
-                    setSelectedKunjungan(null);
-                    handleOpenGrafikKMS(target);
-                  }}
-                >
-                  <MaterialCommunityIcons
-                    name="chart-line-variant"
-                    size={18}
-                    color="#FFFFFF"
-                  />
-                  <Text style={styles.modalPrimaryBtnText}>
-                    Buka Grafik KMS
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </Pressable>
-          )}
-        </Pressable>
-      </Modal>
+      <RiwayatKunjunganModal
+        visible={Boolean(selectedHistoryTarget)}
+        balita={selectedHistoryTarget?.balita}
+        riwayatList={selectedHistoryTarget?.history || []}
+        onClose={() => setSelectedHistoryTarget(null)}
+        onOpenGrafik={(balita) => {
+          setSelectedHistoryTarget(null);
+          handleOpenGrafikKMS(balita);
+        }}
+        onCatatKunjungan={(balita) => {
+          setSelectedHistoryTarget(null);
+          navigation.navigate('PencatatanKunjungan', { balita });
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1186,5 +1225,36 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  historyFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderSubtle,
+  },
+  historyCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  historyCountText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  notifItemTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  notifUnreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: COLORS.danger,
   },
 });

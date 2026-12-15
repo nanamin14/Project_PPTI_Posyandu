@@ -305,7 +305,10 @@ export async function getKunjungan() {
 
 export async function createKunjungan(kunjungan) {
   const list = await readLocal(KEYS.kunjungan, SEED_KUNJUNGAN);
-  await writeLocal(KEYS.kunjungan, [kunjungan, ...list]);
+  await writeLocal(KEYS.kunjungan, [
+    kunjungan,
+    ...list.filter((k) => k.id_kunjungan !== kunjungan.id_kunjungan),
+  ]);
   if (getApiMode() !== 'local') {
     try {
       if (getApiMode() === 'supabase') await supabase.insert('kunjungan', kunjungan);
@@ -315,6 +318,34 @@ export async function createKunjungan(kunjungan) {
     }
   }
   return kunjungan;
+}
+
+export async function updateKunjungan(idKunjungan, updatedData) {
+  const list = await readLocal(KEYS.kunjungan, SEED_KUNJUNGAN);
+  let updatedItem = null;
+  const nextList = list.map((k) => {
+    if (String(k.id_kunjungan) === String(idKunjungan)) {
+      updatedItem = { ...k, ...updatedData };
+      return updatedItem;
+    }
+    return k;
+  });
+  await writeLocal(KEYS.kunjungan, nextList);
+  if (getApiMode() !== 'local') {
+    try {
+      if (getApiMode() === 'supabase') {
+        await supabase.update('kunjungan', `id_kunjungan=eq.${idKunjungan}`, updatedData);
+      } else {
+        await rest.call('kunjungan.php', 'PUT', {
+          id_kunjungan: idKunjungan,
+          ...updatedData,
+        });
+      }
+    } catch (error) {
+      console.warn('[api] updateKunjungan online gagal:', error.message);
+    }
+  }
+  return updatedItem;
 }
 
 // ---------------------------------------------------------------------------

@@ -288,12 +288,18 @@ export default function RekapLaporan() {
       const payload = buildExportPayload();
       if (type === 'excel') {
         await exportRekapExcel(payload);
+        if (Platform.OS === 'web') {
+          showToast('File Excel Rekap Posyandu berhasil diunduh!', 'success');
+        }
       } else if (type === 'pdf') {
         await exportRekapPDF(payload);
       } else if (type === 'print_pdf') {
         await previewCetakPDF(payload);
       } else if (type === 'eppgbm') {
         await exportFormatEPPGBM(payload);
+        if (Platform.OS === 'web') {
+          showToast('File Excel Format e-PPGBM berhasil diunduh!', 'success');
+        }
       }
     } catch (error) {
       const detail =

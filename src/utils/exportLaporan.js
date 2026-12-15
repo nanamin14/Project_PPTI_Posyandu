@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import XLSX from 'xlsx-js-style';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -284,6 +285,88 @@ function applyStyledTableSheet(
   }
   ws['!cols'] = computeAutoCols(aoa, headerRowIndex);
   ws['!rows'] = rowsConfig;
+}
+
+function downloadWorkbookOnWeb(workbook, fileName) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    throw new Error('Lingkungan browser tidak tersedia untuk mengunduh file.');
+  }
+  const wbout = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+  const blob = new Blob([wbout], { type: XLSX_MIME });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1500);
+  return fileName;
+}
+
+function printHtmlViaHiddenIframe(html) {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      reject(new Error('Lingkungan browser tidak tersedia untuk mencetak PDF.'));
+      return;
+    }
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 500);
+    };
+
+    try {
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (!doc || !iframe.contentWindow) {
+        cleanup();
+        reject(new Error('Gagal menyiapkan dokumen cetak PDF pada browser.'));
+        return;
+      }
+
+      doc.open();
+      doc.write(html);
+      doc.close();
+
+      setTimeout(() => {
+        try {
+          iframe.contentWindow.onafterprint = () => {
+            cleanup();
+          };
+          iframe.contentWindow.focus();
+          iframe.contentWindow.print();
+          // Fallback cleanup jika browser tidak memicu onafterprint
+          setTimeout(cleanup, 4000);
+          resolve(true);
+        } catch (err) {
+          cleanup();
+          reject(err);
+        }
+      }, 280);
+    } catch (err) {
+      cleanup();
+      reject(err);
+    }
+  });
 }
 
 async function writeBase64ToCacheAndShare({
@@ -633,14 +716,18 @@ export async function exportRekapExcel(params = {}) {
   }
 
   const wb = buildRekapWorkbook(params);
-  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-
   const bulanToken = sanitizeFileToken(
     bulan === 'ALL' ? 'SemuaBulan' : bulan,
     'Bulan'
   );
   const tahunToken = sanitizeFileToken(tahun, '2026');
   const fileName = `Rekap_Posyandu_${bulanToken}_${tahunToken}.xlsx`;
+
+  if (Platform.OS === 'web') {
+    return downloadWorkbookOnWeb(wb, fileName);
+  }
+
+  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
 
   return writeBase64ToCacheAndShare({
     base64,
@@ -663,14 +750,18 @@ export async function exportFormatEPPGBM(params = {}) {
   }
 
   const wb = buildEPPGBMWorkbook(params);
-  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-
   const bulanToken = sanitizeFileToken(
     bulan === 'ALL' ? 'SemuaBulan' : bulan,
     'Bulan'
   );
   const tahunToken = sanitizeFileToken(tahun, '2026');
   const fileName = `Format_ePPGBM_${bulanToken}_${tahunToken}.xlsx`;
+
+  if (Platform.OS === 'web') {
+    return downloadWorkbookOnWeb(wb, fileName);
+  }
+
+  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
 
   return writeBase64ToCacheAndShare({
     base64,
@@ -1012,7 +1103,7 @@ export function buildRekapPDFHtml({
   `;
 }
 
-// ---------- Fungsi 3: Bagikan Laporan Resmi PDF (.pdf) via Base64 Cache ----------
+// ---------- Fungsi 3: Bagikan Laporan Resmi PDF (.pdf) via Base64 Cache / Web Iframe ----------
 
 export async function exportRekapPDF(params = {}) {
   const { rows = [], bulan = 'Semua', tahun = '2026' } = params;
@@ -1023,6 +1114,11 @@ export async function exportRekapPDF(params = {}) {
   }
 
   const html = buildRekapPDFHtml(params);
+
+  if (Platform.OS === 'web') {
+    return printHtmlViaHiddenIframe(html);
+  }
+
   const { base64 } = await Print.printToFileAsync({
     html,
     base64: true,
@@ -1048,7 +1144,7 @@ export async function exportRekapPDF(params = {}) {
   });
 }
 
-// ---------- Fungsi 4: Pratinjau Cetak / Simpan PDF Langsung ke HP ----------
+// ---------- Fungsi 4: Pratinjau Cetak / Simpan PDF Langsung ke HP / Web ----------
 
 export async function previewCetakPDF(params = {}) {
   const { rows = [] } = params;
@@ -1059,5 +1155,360 @@ export async function previewCetakPDF(params = {}) {
   }
 
   const html = buildRekapPDFHtml(params);
+
+  if (Platform.OS === 'web') {
+    return printHtmlViaHiddenIframe(html);
+  }
+
+  await Print.printAsync({ html });
+}
+
+// ---------- Fungsi 5 & 6: Ekspor Data Pengguna (Excel & PDF Resmi — Web + Mobile) ----------
+
+export function buildPenggunaWorkbook(users = [], filterInfo = {}) {
+  const total = users.length;
+  const kaderCount = users.filter((u) => u.role === 'kader').length;
+  const bidanCount = users.filter((u) => u.role === 'bidan').length;
+  const aktifCount = users.filter((u) => u.status === 'Aktif').length;
+  const nonaktifCount = Math.max(0, total - aktifCount);
+
+  const roleLabel =
+    !filterInfo.role || filterInfo.role === 'ALL'
+      ? 'Semua Peran'
+      : filterInfo.role === 'bidan'
+      ? 'Bidan Desa'
+      : 'Kader Posyandu';
+  const posyanduLabel =
+    !filterInfo.posyandu || filterInfo.posyandu === 'ALL'
+      ? 'Semua Posyandu'
+      : filterInfo.posyandu;
+  const tanggalCetak = new Date().toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  // Sheet 1: Data Pengguna
+  const headers = [
+    'No',
+    'Nama Lengkap',
+    'Username',
+    'Email',
+    'Peran',
+    'Posyandu / Unit',
+    'NIP',
+    'Status',
+  ];
+  const rowMeta = [];
+  const body = users.map((u, idx) => {
+    const isAktif = u.status === 'Aktif';
+    rowMeta.push({ statusCategory: isAktif ? 'normal' : 'bgm' });
+    return [
+      idx + 1,
+      u.namaLengkap || '-',
+      u.username ? `@${u.username}` : '-',
+      u.email || '-',
+      u.role === 'bidan' ? 'Bidan Desa' : 'Kader Posyandu',
+      u.posyandu || '-',
+      u.nip || '-',
+      u.status || 'Aktif',
+    ];
+  });
+
+  const dataAoa = [
+    ['DATA PENGGUNA SISTEM POSKESDES SESANDAN'],
+    [
+      `Filter: ${roleLabel} • ${posyanduLabel}  |  Total: ${total} (Kader: ${kaderCount}, Bidan: ${bidanCount}, Aktif: ${aktifCount}, Nonaktif: ${nonaktifCount})  |  Dicetak: ${tanggalCetak}`,
+    ],
+    headers,
+    ...body,
+  ];
+  const wsData = XLSX.utils.aoa_to_sheet(dataAoa);
+  applyStyledTableSheet(wsData, dataAoa, {
+    hasTitleBlock: true,
+    headerRowIndex: 2,
+    centerCols: [0, 4, 7],
+    statusColIndex: 7,
+    rowMeta,
+  });
+
+  // Sheet 2: Ringkasan Pengguna
+  const ringkasanAoa = [
+    ['RINGKASAN DATA PENGGUNA — POSKESDES SESANDAN', ''],
+    [`Filter: ${roleLabel} • ${posyanduLabel} • ${tanggalCetak}`, ''],
+    ['', ''],
+    ['INDIKATOR PENGGUNA', 'JUMLAH'],
+    ['Total Pengguna Terdaftar', total],
+    ['Kader Posyandu', kaderCount],
+    ['Bidan Desa', bidanCount],
+    ['Akun Aktif', aktifCount],
+    ['Akun Nonaktif', nonaktifCount],
+  ];
+  const wsRingkasan = XLSX.utils.aoa_to_sheet(ringkasanAoa);
+  wsRingkasan['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+  ];
+  setCellStyle(wsRingkasan, 0, 0, TITLE_STYLE);
+  setCellStyle(wsRingkasan, 0, 1, TITLE_STYLE);
+  setCellStyle(wsRingkasan, 1, 0, SUBTITLE_STYLE);
+  setCellStyle(wsRingkasan, 1, 1, SUBTITLE_STYLE);
+  setCellStyle(wsRingkasan, 3, 0, HEADER_STYLE);
+  setCellStyle(wsRingkasan, 3, 1, HEADER_STYLE);
+
+  const statusMapRow = { 7: 'normal', 8: 'bgm' };
+  for (let r = 4; r <= 8; r += 1) {
+    const zebra = (r - 4) % 2 === 1;
+    setCellStyle(
+      wsRingkasan,
+      r,
+      0,
+      buildDataCellStyle({ align: 'left', zebra, bold: true })
+    );
+    setCellStyle(
+      wsRingkasan,
+      r,
+      1,
+      buildDataCellStyle({
+        align: 'center',
+        zebra,
+        bold: true,
+        statusCategory: statusMapRow[r] || null,
+      })
+    );
+  }
+  wsRingkasan['!cols'] = computeAutoCols(ringkasanAoa, 3, 28, 42);
+  wsRingkasan['!rows'] = [
+    { hpt: 30 },
+    { hpt: 22 },
+    { hpt: 10 },
+    { hpt: 26 },
+    { hpt: 22 },
+    { hpt: 22 },
+    { hpt: 22 },
+    { hpt: 22 },
+    { hpt: 22 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, wsData, 'Data Pengguna');
+  XLSX.utils.book_append_sheet(wb, wsRingkasan, 'Ringkasan');
+  return wb;
+}
+
+export async function exportPenggunaExcel(users = [], filterInfo = {}) {
+  if (!users || users.length === 0) {
+    throw new Error('Tidak ada data pengguna yang sesuai filter untuk diekspor.');
+  }
+
+  const wb = buildPenggunaWorkbook(users, filterInfo);
+  const fileName = 'Data_Pengguna_Poskesdes_Sesandan.xlsx';
+
+  if (Platform.OS === 'web') {
+    return downloadWorkbookOnWeb(wb, fileName);
+  }
+
+  const base64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+  return writeBase64ToCacheAndShare({
+    base64,
+    fileName,
+    mimeType: XLSX_MIME,
+    UTI: XLSX_UTI,
+    dialogTitle: `Bagikan ${fileName}`,
+  });
+}
+
+export function buildPenggunaPDFHtml(users = [], filterInfo = {}) {
+  const total = users.length;
+  const kaderCount = users.filter((u) => u.role === 'kader').length;
+  const bidanCount = users.filter((u) => u.role === 'bidan').length;
+  const aktifCount = users.filter((u) => u.status === 'Aktif').length;
+  const nonaktifCount = Math.max(0, total - aktifCount);
+
+  const roleLabel =
+    !filterInfo.role || filterInfo.role === 'ALL'
+      ? 'Semua Peran'
+      : filterInfo.role === 'bidan'
+      ? 'Bidan Desa'
+      : 'Kader Posyandu';
+  const posyanduLabel =
+    !filterInfo.posyandu || filterInfo.posyandu === 'ALL'
+      ? 'Semua Posyandu'
+      : filterInfo.posyandu;
+  const namaBidan = filterInfo.namaBidan || 'Bd. Ni Wayan Sariani, S.Tr.Keb';
+  const nipBidan = filterInfo.nipBidan || '19850312 201001 2 014';
+  const tanggalCetak = new Date().toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const rowsHtml = users
+    .map((u, idx) => {
+      const isAktif = u.status === 'Aktif';
+      return `
+        <tr>
+          <td class="center">${idx + 1}</td>
+          <td><strong>${escapeHtml(u.namaLengkap)}</strong></td>
+          <td>@${escapeHtml(u.username || '-')}</td>
+          <td>${escapeHtml(u.email || '-')}</td>
+          <td class="center">${u.role === 'bidan' ? 'Bidan Desa' : 'Kader Posyandu'}</td>
+          <td>${escapeHtml(u.posyandu || '-')}</td>
+          <td class="center">${escapeHtml(u.nip || '-')}</td>
+          <td class="center">
+            <span class="badge ${isAktif ? 'badge-normal' : 'badge-danger'}">
+              ${escapeHtml(u.status || 'Aktif')}
+            </span>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  return `
+    <!DOCTYPE html>
+    <html lang="id">
+    <head>
+      <meta charset="utf-8" />
+      <style>
+        @page { size: A4 landscape; margin: 14mm; }
+        * { box-sizing: border-box; }
+        body { font-family: Helvetica, Arial, sans-serif; color: #121c2a; font-size: 10.5px; line-height: 1.4; margin: 0; }
+        .kop { border-bottom: 4px double #006768; padding-bottom: 8px; margin-bottom: 12px; text-align: center; }
+        .kop-org { font-size: 10px; letter-spacing: 1px; color: #3d4949; text-transform: uppercase; font-weight: bold; }
+        .kop-title { font-size: 19px; font-weight: bold; color: #006768; margin: 3px 0 2px; }
+        .kop-addr { font-size: 9.5px; color: #525f5d; }
+        .doc-title { text-align: center; font-size: 13px; font-weight: bold; margin: 8px 0 3px; text-transform: uppercase; }
+        .doc-meta { text-align: center; font-size: 10px; color: #3d4949; margin-bottom: 12px; }
+        .summary-grid { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+        .summary-grid td { border: 1px solid #cbd5e1; background: #f4faf9; padding: 7px 10px; width: 20%; text-align: center; }
+        .sum-label { font-size: 8.5px; color: #475569; text-transform: uppercase; font-weight: bold; }
+        .sum-val { font-size: 15px; font-weight: bold; color: #006768; margin-top: 2px; }
+        .sum-val.ok { color: #15803d; }
+        .sum-val.danger { color: #b91c1c; }
+        table.data { width: 100%; border-collapse: collapse; margin-top: 4px; }
+        table.data thead { display: table-header-group; }
+        table.data tr { page-break-inside: avoid; }
+        table.data th { background-color: #006768; color: #ffffff; padding: 7px 6px; font-size: 9.5px; font-weight: bold; text-align: left; border: 1px solid #004f50; }
+        table.data th.center { text-align: center; }
+        table.data td { border: 1px solid #cbd5e1; padding: 6px; font-size: 9.5px; vertical-align: middle; }
+        table.data tbody tr:nth-child(even) td { background-color: #f4faf9; }
+        .center { text-align: center; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 8.5px; font-weight: bold; }
+        .badge-normal { background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+        .badge-danger { background-color: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+        .sig-wrap { margin-top: 22px; width: 100%; page-break-inside: avoid; }
+        .sig-table { width: 100%; border-collapse: collapse; }
+        .sig-note { width: 65%; vertical-align: bottom; font-size: 9px; color: #64748b; }
+        .sig-box { width: 35%; text-align: center; font-size: 10px; vertical-align: top; }
+        .sig-space { height: 52px; }
+        .sig-name { font-weight: bold; text-decoration: underline; }
+      </style>
+    </head>
+    <body>
+      <div class="kop">
+        <div class="kop-org">Pemerintah Kabupaten Tabanan • Dinas Kesehatan • Puskesmas Tabanan</div>
+        <div class="kop-title">POSKESDES SESANDAN</div>
+        <div class="kop-addr">Desa Sesandan, Kecamatan Tabanan, Kabupaten Tabanan, Bali • Sistem Informasi Pelayanan Posyandu (SIP)</div>
+      </div>
+
+      <div class="doc-title">Laporan Daftar Pengguna Sistem (Kader &amp; Bidan Desa)</div>
+      <div class="doc-meta">
+        Filter Peran: <strong>${escapeHtml(roleLabel)}</strong> &nbsp;|&nbsp;
+        Posyandu: <strong>${escapeHtml(posyanduLabel)}</strong> &nbsp;|&nbsp;
+        Dicetak: <strong>${escapeHtml(tanggalCetak)}</strong>
+      </div>
+
+      <table class="summary-grid">
+        <tr>
+          <td><div class="sum-label">Total Pengguna</div><div class="sum-val">${total}</div></td>
+          <td><div class="sum-label">Kader Posyandu</div><div class="sum-val">${kaderCount}</div></td>
+          <td><div class="sum-label">Bidan Desa</div><div class="sum-val">${bidanCount}</div></td>
+          <td><div class="sum-label">Akun Aktif</div><div class="sum-val ok">${aktifCount}</div></td>
+          <td><div class="sum-label">Akun Nonaktif</div><div class="sum-val danger">${nonaktifCount}</div></td>
+        </tr>
+      </table>
+
+      <table class="data">
+        <thead>
+          <tr>
+            <th class="center" style="width:28px;">No</th>
+            <th>Nama Lengkap</th>
+            <th>Username</th>
+            <th>Email</th>
+            <th class="center" style="width:105px;">Peran</th>
+            <th>Posyandu / Unit</th>
+            <th class="center" style="width:115px;">NIP</th>
+            <th class="center" style="width:76px;">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+
+      <div class="sig-wrap">
+        <table class="sig-table">
+          <tr>
+            <td class="sig-note">
+              Dicetak otomatis melalui Aplikasi Posyandu Poskesdes Sesandan pada ${escapeHtml(tanggalCetak)}.
+            </td>
+            <td class="sig-box">
+              <div>Sesandan, ${escapeHtml(tanggalCetak)}</div>
+              <div>Mengetahui,</div>
+              <div><strong>Bidan Desa Poskesdes Sesandan</strong></div>
+              <div class="sig-space"></div>
+              <div class="sig-name">${escapeHtml(namaBidan)}</div>
+              <div>NIP. ${escapeHtml(nipBidan)}</div>
+            </td>
+          </tr>
+        </table>
+      </div>
+    </body>
+    </html>
+  `;
+}
+
+export async function exportPenggunaPDF(users = [], filterInfo = {}) {
+  if (!users || users.length === 0) {
+    throw new Error('Tidak ada data pengguna yang sesuai filter untuk dicetak.');
+  }
+
+  const html = buildPenggunaPDFHtml(users, filterInfo);
+
+  if (Platform.OS === 'web') {
+    return printHtmlViaHiddenIframe(html);
+  }
+
+  const { base64 } = await Print.printToFileAsync({
+    html,
+    base64: true,
+  });
+
+  if (!base64) {
+    throw new Error('Gagal menghasilkan data PDF pengguna.');
+  }
+
+  const fileName = 'Data_Pengguna_Poskesdes_Sesandan.pdf';
+  return writeBase64ToCacheAndShare({
+    base64,
+    fileName,
+    mimeType: PDF_MIME,
+    UTI: PDF_UTI,
+    dialogTitle: 'Bagikan Laporan Data Pengguna PDF',
+  });
+}
+
+export async function previewCetakPenggunaPDF(users = [], filterInfo = {}) {
+  if (!users || users.length === 0) {
+    throw new Error('Tidak ada data pengguna yang sesuai filter untuk dicetak.');
+  }
+
+  const html = buildPenggunaPDFHtml(users, filterInfo);
+
+  if (Platform.OS === 'web') {
+    return printHtmlViaHiddenIframe(html);
+  }
+
   await Print.printAsync({ html });
 }

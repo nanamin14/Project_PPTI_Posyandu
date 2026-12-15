@@ -17,6 +17,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomNavBar from '../components/BottomNavBar';
 import BidanNavBar from '../components/BidanNavBar';
+import RiwayatKunjunganModal from '../components/RiwayatKunjunganModal';
 import {
   POSYANDU_KADER,
   formatTanggalLahirDisplay,
@@ -51,6 +52,7 @@ export default function DataBalita({ navigation }) {
   const isTablet = width >= 720;
   const {
     balitaList,
+    kunjunganList,
     posyanduList,
     currentUser,
     updateBalita,
@@ -64,6 +66,7 @@ export default function DataBalita({ navigation }) {
   const [ageFilter, setAgeFilter] = useState('ALL'); // 'ALL' | '0-12' | '13-24' | '25-60'
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [selectedBalita, setSelectedBalita] = useState(null);
+  const [historyBalita, setHistoryBalita] = useState(null);
 
   // State Modal Edit Identitas Balita
   const [editingBalita, setEditingBalita] = useState(null);
@@ -400,7 +403,7 @@ export default function DataBalita({ navigation }) {
                 <View key={item.id_balita} style={styles.balitaCardWrap}>
                   <TouchableOpacity
                     style={styles.balitaCardMain}
-                    onPress={() => setSelectedBalita(item)}
+                    onPress={() => setHistoryBalita(item)}
                     activeOpacity={0.8}
                   >
                     <View
@@ -460,6 +463,20 @@ export default function DataBalita({ navigation }) {
                   </TouchableOpacity>
 
                   <View style={styles.cardActionBar}>
+                    <TouchableOpacity
+                      style={styles.cardHistoryBtn}
+                      onPress={() => setHistoryBalita(item)}
+                      activeOpacity={0.8}
+                      accessibilityLabel={`Lihat riwayat ${item.nama_balita}`}
+                    >
+                      <Ionicons
+                        name="time-outline"
+                        size={15}
+                        color={COLORS.textSecondary}
+                      />
+                      <Text style={styles.cardHistoryBtnText}>Riwayat</Text>
+                    </TouchableOpacity>
+
                     <TouchableOpacity
                       style={styles.cardEditBtn}
                       onPress={() => handleOpenEdit(item)}
@@ -883,6 +900,28 @@ export default function DataBalita({ navigation }) {
           </Pressable>
         </KeyboardAvoidingView>
       </Modal>
+
+      <RiwayatKunjunganModal
+        visible={Boolean(historyBalita)}
+        balita={historyBalita}
+        riwayatList={
+          historyBalita
+            ? kunjunganList.filter(
+                (k) => String(k.id_balita) === String(historyBalita.id_balita)
+              )
+            : []
+        }
+        onClose={() => setHistoryBalita(null)}
+        showKaderActions={!isBidan}
+        onOpenGrafik={(balita) => {
+          setHistoryBalita(null);
+          navigation.navigate('GrafikKMS', { balita });
+        }}
+        onCatatKunjungan={(balita) => {
+          setHistoryBalita(null);
+          navigation.navigate('PencatatanKunjungan', { balita });
+        }}
+      />
 
     </SafeAreaView>
   );
@@ -1672,12 +1711,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
     backgroundColor: COLORS.surfaceSubtle,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.borderSubtle,
+  },
+  cardHistoryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  cardHistoryBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
   },
   cardEditBtn: {
     flexDirection: 'row',

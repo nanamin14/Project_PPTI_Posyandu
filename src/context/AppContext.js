@@ -26,6 +26,7 @@ import {
 } from './posyanduData';
 
 const SESSION_KEY = '@sip/session';
+const READ_NOTIF_KEY = '@sip/read_notifications';
 
 const AppContext = createContext(null);
 
@@ -37,6 +38,7 @@ export function AppProvider({ children }) {
   const [balitaList, setBalitaList] = useState(INITIAL_BALITA_LIST);
   const [kunjunganList, setKunjunganList] = useState(SEED_KUNJUNGAN);
   const [laporanStatusMap, setLaporanStatusMap] = useState({});
+  const [readNotificationIds, setReadNotificationIds] = useState([]);
   const [toast, setToast] = useState(null);
   const [confirmConfig, setConfirmConfig] = useState(null);
   const toastTimerRef = useRef(null);
@@ -93,21 +95,37 @@ export function AppProvider({ children }) {
     let cancelled = false;
     (async () => {
       try {
-        const [rawSession, users, posyandu, balita, kunjungan, statusMap] =
-          await Promise.all([
-            AsyncStorage.getItem(SESSION_KEY),
-            api.manageUsers('list'),
-            api.getPosyandu(),
-            api.getBalita(),
-            api.getKunjungan(),
-            api.getLaporanStatus(),
-          ]);
+        const [
+          rawSession,
+          rawReadNotifs,
+          users,
+          posyandu,
+          balita,
+          kunjungan,
+          statusMap,
+        ] = await Promise.all([
+          AsyncStorage.getItem(SESSION_KEY),
+          AsyncStorage.getItem(READ_NOTIF_KEY),
+          api.manageUsers('list'),
+          api.getPosyandu(),
+          api.getBalita(),
+          api.getKunjungan(),
+          api.getLaporanStatus(),
+        ]);
         if (cancelled) return;
         setUsersList(users);
         setPosyanduList(posyandu);
         setBalitaList(balita);
         setKunjunganList(kunjungan);
         setLaporanStatusMap(statusMap || {});
+        if (rawReadNotifs) {
+          try {
+            const parsedIds = JSON.parse(rawReadNotifs);
+            if (Array.isArray(parsedIds)) setReadNotificationIds(parsedIds);
+          } catch {
+            // abaikan data rusak
+          }
+        }
         if (rawSession) {
           try {
             const parsed = JSON.parse(rawSession);
@@ -349,6 +367,7 @@ export function AppProvider({ children }) {
   };
 
   const tambahKunjungan = ({
+    id_kunjungan,
     balita,
     hadir,
     berat_badan,
@@ -377,7 +396,7 @@ export function AppProvider({ children }) {
         : { status: 'Tidak Hadir', zScore: '-', perluPerhatian: false };
 
     const record = {
-      id_kunjungan: `kunj-${Date.now()}`,
+      id_kunjungan: id_kunjungan || `kunj-${Date.now()}`,
       id_balita: balita.id_balita,
       nama_balita: balita.nama_balita,
       nama_orang_tua: balita.nama_orang_tua,
@@ -404,9 +423,35 @@ export function AppProvider({ children }) {
       perlu_perhatian: Boolean(rujuk_meja_5 || gizi.perluPerhatian),
     };
 
-    setKunjunganList((prev) => [record, ...prev]);
-    api.createKunjungan(record).catch(() => {});
+    if (id_kunjungan) {
+      setKunjunganList((prev) =>
+        prev.map((k) =>
+          String(k.id_kunjungan) === String(id_kunjungan)
+            ? { ...k, ...record }
+            : k
+        )
+      );
+      api.updateKunjungan(id_kunjungan, record).catch(() => {});
+    } else {
+      setKunjunganList((prev) => [record, ...prev]);
+      api.createKunjungan(record).catch(() => {});
+    }
     return record;
+  };
+
+  const updateKunjungan = (idKunjungan, updatedData) => {
+    let updatedRecord = null;
+    setKunjunganList((prev) =>
+      prev.map((k) => {
+        if (String(k.id_kunjungan) === String(idKunjungan)) {
+          updatedRecord = { ...k, ...updatedData };
+          return updatedRecord;
+        }
+        return k;
+      })
+    );
+    api.updateKunjungan(idKunjungan, updatedData).catch(() => {});
+    return updatedRecord;
   };
 
   // ---------------------------------------------------------------------
@@ -453,6 +498,104 @@ export function AppProvider({ children }) {
     [balitaList, kunjunganList, usersList, laporanStatusMap]
   );
 
+  // ---------------------------------------------------------------------
+  // Notifikasi Global (sinkron di seluruh header Kader & Bidan + permanen)
+  // ---------------------------------------------------------------------
+  const notifications = useMemo(() => {
+    const isBidanRole = currentUser?.role === 'bidan';
+    const pendingCount = laporanList.filter(
+      (l) => l.status === 'Menunggu Validasi'
+    ).length;
+    const attentionCount = kunjunganList.filter((k) => k.perlu_perhatian).length;
+
+    if (isBidanRole) {
+      const items = [];
+      if (pendingCount > 0) {
+        items.push({
+          id: `bidan-pending-${pendingCount}`,
+          judul: 'Laporan Bulanan Menunggu Validasi',
+          deskripsi: `${pendingCount} rekap laporan kegiatan posyandu siap divalidasi pada menu Rekap & Laporan.`,
+          waktu: 'Terbaru',
+          type: 'info',
+        });
+      }
+      if (attentionCount > 0) {
+        items.push({
+          id: `bidan-attention-${attentionCount}`,
+          judul: 'Balita Perlu Pemantauan Gizi',
+          deskripsi: `Terdapat ${attentionCount} catatan kunjungan dengan status Waspada / BGM / Rujukan Meja 5.`,
+          waktu: 'Pemantauan',
+          type: 'warning',
+        });
+      }
+      items.push({
+        id: 'bidan-jadwal-aktif',
+        judul: 'Jadwal Posyandu Poskesdes Sesandan Aktif',
+        deskripsi:
+          'Pelayanan Posyandu Banjar Sesandan Kaja & Tengah berjalan sesuai jadwal bulan ini.',
+        waktu: 'Hari ini',
+        type: 'info',
+      });
+      return items;
+    }
+
+    // Notifikasi untuk Kader Posyandu
+    const items = [
+      {
+        id: 'kader-jadwal-aktif',
+        judul: 'Jadwal Posyandu Hari Ini Aktif',
+        deskripsi:
+          'Pelayanan Meja 1 - Meja 5 di Poskesdes Sesandan sedang berlangsung.',
+        waktu: 'Hari ini',
+        type: 'info',
+      },
+    ];
+    if (attentionCount > 0) {
+      items.push({
+        id: `kader-attention-${attentionCount}`,
+        judul: 'Pengingat Tindak Lanjut Meja 5',
+        deskripsi: `${attentionCount} catatan penimbangan perlu perhatian/rujukan Bidan Desa.`,
+        waktu: 'Pemantauan',
+        type: 'warning',
+      });
+    }
+    return items;
+  }, [currentUser?.role, laporanList, kunjunganList]);
+
+  const unreadNotificationCount = useMemo(
+    () =>
+      notifications.filter((n) => !readNotificationIds.includes(n.id)).length,
+    [notifications, readNotificationIds]
+  );
+
+  const persistReadNotifs = useCallback((ids) => {
+    AsyncStorage.setItem(READ_NOTIF_KEY, JSON.stringify(ids)).catch(() => {});
+  }, []);
+
+  const markNotificationRead = useCallback(
+    (id) => {
+      if (!id) return;
+      setReadNotificationIds((prev) => {
+        if (prev.includes(id)) return prev;
+        const next = [...prev, id];
+        persistReadNotifs(next);
+        return next;
+      });
+    },
+    [persistReadNotifs]
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    setReadNotificationIds((prev) => {
+      const merged = Array.from(
+        new Set([...prev, ...notifications.map((n) => n.id)])
+      );
+      if (merged.length === prev.length) return prev;
+      persistReadNotifs(merged);
+      return merged;
+    });
+  }, [notifications, persistReadNotifs]);
+
   const value = {
     isReady,
     currentUser,
@@ -474,8 +617,14 @@ export function AppProvider({ children }) {
     kunjunganHariIni,
     riwayatKmsByBalita,
     tambahKunjungan,
+    updateKunjungan,
     laporanList,
     validasiLaporan,
+    notifications,
+    readNotificationIds,
+    unreadNotificationCount,
+    markNotificationRead,
+    markAllNotificationsRead,
     showToast,
     hideToast,
     showConfirm,

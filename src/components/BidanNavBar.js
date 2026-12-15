@@ -64,10 +64,19 @@ const BIDAN_MENU_ITEMS = [
 export function BidanHeader({
   breadcrumb = 'Poskesdes Sesandan',
   activeTab = 'Dashboard',
-  unreadCount = 1,
 }) {
   const navigation = useNavigation();
-  const { currentUser, logout, showConfirm, showToast } = usePosyandu();
+  const {
+    currentUser,
+    logout,
+    notifications,
+    readNotificationIds,
+    unreadNotificationCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+    showConfirm,
+    showToast,
+  } = usePosyandu();
   const { width } = useWindowDimensions();
   const isCompact = width < 380;
   const isTablet = width >= 768;
@@ -134,7 +143,10 @@ export function BidanHeader({
 
           <TouchableOpacity
             style={styles.notifBtn}
-            onPress={() => setNotifOpen(true)}
+            onPress={() => {
+              markAllNotificationsRead();
+              setNotifOpen(true);
+            }}
             activeOpacity={0.75}
             accessibilityLabel="Notifikasi Bidan"
           >
@@ -143,7 +155,7 @@ export function BidanHeader({
               size={20}
               color={COLORS.textPrimary}
             />
-            {unreadCount > 0 && <View style={styles.notifDot} />}
+            {unreadNotificationCount > 0 && <View style={styles.notifDot} />}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -286,15 +298,23 @@ export function BidanHeader({
                 <Ionicons name="close" size={20} color={COLORS.textNav} />
               </TouchableOpacity>
             </View>
-            <View style={styles.notifItem}>
-              <Text style={styles.notifItemTitle}>
-                Laporan Bulanan Menunggu Validasi
-              </Text>
-              <Text style={styles.notifItemDesc}>
-                Laporan kegiatan posyandu Banjar Sesandan Kaja & Tengah siap
-                divalidasi pada menu Rekap & Laporan.
-              </Text>
-            </View>
+            {notifications.map((notif) => {
+              const isRead = readNotificationIds.includes(notif.id);
+              return (
+                <TouchableOpacity
+                  key={notif.id}
+                  style={styles.notifItem}
+                  onPress={() => markNotificationRead(notif.id)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.notifItemHeader}>
+                    <Text style={styles.notifItemTitle}>{notif.judul}</Text>
+                    {!isRead && <View style={styles.notifItemUnreadDot} />}
+                  </View>
+                  <Text style={styles.notifItemDesc}>{notif.deskripsi}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </Pressable>
         </Pressable>
       </Modal>
@@ -634,6 +654,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: COLORS.textNav,
+  },
+  notifItemHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  notifItemUnreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: COLORS.danger,
   },
   bottomNavSafeArea: {
     backgroundColor: COLORS.surfaceSubtle,
