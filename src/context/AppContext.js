@@ -17,7 +17,11 @@ import {
   normalizeFirebaseUrl,
   saveFirebaseUrl,
 } from '../config/cloudConfig';
-import { fetchCloudData, pushCloudData } from '../services/cloudSync';
+import {
+  fetchCloudData,
+  pushCloudData,
+  smartMergeSnapshots,
+} from '../services/cloudSync';
 import {
   LEGACY_STORAGE_KEYS,
   POSYANDU_DATA_KEY,
@@ -209,7 +213,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const syncWithCloud = useCallback(
-    async (targetUrl, { silent = false } = {}) => {
+    async (targetUrl, { silent = false, smartMerge = false } = {}) => {
       const cleanUrl = normalizeFirebaseUrl(
         targetUrl !== undefined ? targetUrl : firebaseUrlRef.current
       );
@@ -252,8 +256,31 @@ export function AppProvider({ children }) {
         return pushSnapshotToCloud(cleanUrl, seeded);
       }
 
+      // Smart Merge pada sinkronisasi awal / manual agar data dari Web & HP digabung berdasarkan ID unik
+      if (smartMerge) {
+        const merged = smartMergeSnapshots(local, remote);
+        const remoteHadFewerOrDifferent =
+          merged.balitaList.length !== (remote.balitaList || []).length ||
+          merged.kunjunganList.length !== (remote.kunjunganList || []).length ||
+          merged.usersList.length !== (remote.usersList || []).length ||
+          merged.posyanduList.length !== (remote.posyanduList || []).length ||
+          merged.readNotificationIds.length !==
+            (remote.readNotificationIds || []).length ||
+          localTs > remoteTs;
+
+        applySnapshotToState(merged, true);
+        if (remoteHadFewerOrDifferent) {
+          return pushSnapshotToCloud(cleanUrl, merged);
+        }
+        lastSyncedAtRef.current = Math.max(lastSyncedAtRef.current, remoteTs);
+        setLastSyncedAt(lastSyncedAtRef.current || Date.now());
+        setCloudSyncStatus('synced');
+        setCloudSyncError('');
+        return { ok: true, direction: 'merge', updatedAt: merged.updatedAt };
+      }
+
+      // Polling rutin: terima versi cloud terbaru jika remoteTs lebih baru
       if (remoteTs > localTs || (localTs === 0 && remoteTs > 0)) {
-        // Data cloud lebih baru -> perbarui state & cache lokal
         const mergedRemote = mergeWithDefaults({
           ...local,
           ...remote,
@@ -266,11 +293,9 @@ export function AppProvider({ children }) {
       }
 
       if (localTs > remoteTs) {
-        // Data lokal lebih baru -> unggah ke cloud
         return pushSnapshotToCloud(cleanUrl, local);
       }
 
-      // Sudah sama-sama mutakhir
       lastSyncedAtRef.current = Math.max(lastSyncedAtRef.current, remoteTs);
       setLastSyncedAt(lastSyncedAtRef.current || Date.now());
       setCloudSyncStatus('synced');
@@ -445,12 +470,14 @@ export function AppProvider({ children }) {
           await setJsonItem(POSYANDU_DATA_KEY, hydratedSnapshot);
         }
 
-        // 3. Muat URL Firebase tersimpan lalu sinkronkan dua arah jika tersedia
+        // 3. Muat URL Firebase tersimpan lalu lakukan Smart Merge dua arah jika tersedia
         const savedCloudUrl = await getSavedFirebaseUrl();
         if (!cancelled && savedCloudUrl) {
           firebaseUrlRef.current = savedCloudUrl;
           setFirebaseUrl(savedCloudUrl);
-          syncWithCloud(savedCloudUrl, { silent: false }).catch(() => {});
+          syncWithCloud(savedCloudUrl, { silent: false, smartMerge: true }).catch(
+            () => {}
+          );
         }
       } catch (error) {
         console.warn('[AppContext] Gagal memuat data awal:', error?.message);
@@ -523,7 +550,7 @@ export function AppProvider({ children }) {
       await saveFirebaseUrl(clean);
       firebaseUrlRef.current = clean;
       setFirebaseUrl(clean);
-      return syncWithCloud(clean, { silent: false });
+      return syncWithCloud(clean, { silent: false, smartMerge: true });
     },
     [syncWithCloud]
   );
@@ -535,7 +562,10 @@ export function AppProvider({ children }) {
         error: 'URL Firebase belum diatur. Masukkan URL terlebih dahulu.',
       };
     }
-    return syncWithCloud(firebaseUrlRef.current, { silent: false });
+    return syncWithCloud(firebaseUrlRef.current, {
+      silent: false,
+      smartMerge: true,
+    });
   }, [syncWithCloud]);
 
   const disconnectCloud = useCallback(async () => {

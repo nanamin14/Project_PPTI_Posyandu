@@ -152,13 +152,11 @@ export function BidanHeader({
               name={
                 cloudSyncStatus === 'synced'
                   ? 'cloud-done-outline'
-                  : cloudSyncStatus === 'error'
-                  ? 'cloud-offline-outline'
                   : cloudSyncStatus === 'syncing'
                   ? 'sync-outline'
-                  : 'phone-portrait-outline'
+                  : 'cloud-offline-outline'
               }
-              size={14}
+              size={15}
               color={
                 cloudSyncStatus === 'synced'
                   ? COLORS.emerald

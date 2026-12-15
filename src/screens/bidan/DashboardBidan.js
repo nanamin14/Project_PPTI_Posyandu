@@ -17,7 +17,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 import BidanNavBar, { BidanHeader } from '../../components/BidanNavBar';
-import { usePosyandu } from '../../context/PosyanduContext';
+import { hitungUmurBulan, usePosyandu } from '../../context/PosyanduContext';
 
 const COLORS = {
   background: '#FFFFFF',
@@ -128,9 +128,12 @@ export default function DashboardBidan({ navigation }) {
     posyanduList,
     usersList,
     balitaList,
+    riwayatKmsByBalita,
     laporanList,
     validasiLaporan,
     tambahPosyandu,
+    firebaseUrl,
+    syncNow,
     showToast,
     showConfirm,
   } = usePosyandu();
@@ -143,6 +146,7 @@ export default function DashboardBidan({ navigation }) {
   const [selectedPeriod, setSelectedPeriod] = useState('Desember 2026');
   const [periodModalOpen, setPeriodModalOpen] = useState(false);
   const [posyanduModalOpen, setPosyanduModalOpen] = useState(false);
+  const [activeStatModal, setActiveStatModal] = useState(null); // null | 'posyandu' | 'kader' | 'balita' | 'laporan'
   const [newPosyanduName, setNewPosyanduName] = useState('');
   const [newBanjar, setNewBanjar] = useState('');
   const [newJadwal, setNewJadwal] = useState('');
@@ -217,30 +221,60 @@ export default function DashboardBidan({ navigation }) {
 
   const metricCards = [
     {
+      key: 'posyandu',
       title: 'Total Posyandu',
       value: posyanduList.length,
       sub: `${posyanduList.length} unit posyandu terdaftar`,
       icon: 'hospital-building',
     },
     {
+      key: 'kader',
       title: 'Total Kader',
       value: activeKaderCount,
       sub: `${activeKaderCount} kader aktif terverifikasi`,
       icon: 'account-group-outline',
     },
     {
+      key: 'balita',
       title: 'Total Balita',
       value: balitaList.length,
       sub: `${balitaList.length} balita wilayah Poskesdes`,
       icon: 'baby-face-outline',
     },
     {
+      key: 'laporan',
       title: 'Laporan Bulan Ini',
       value: laporanList.length,
       sub: `${pendingReports.length} menunggu validasi`,
       icon: 'file-document-outline',
     },
   ];
+
+  const kaderListAll = useMemo(
+    () => usersList.filter((u) => u.role === 'kader'),
+    [usersList]
+  );
+
+  const handleRefreshData = async () => {
+    if (firebaseUrl) {
+      const res = await syncNow();
+      if (res.ok) {
+        showToast(
+          `Sinkronisasi cloud selesai (${balitaList.length} balita, ${laporanList.length} laporan).`,
+          'success',
+          { title: 'Data Tersinkron' }
+        );
+      } else {
+        showToast(res.error || 'Gagal menyinkronkan ke cloud.', 'error');
+      }
+      return;
+    }
+    showToast(
+      `Data lokal mutakhir (${balitaList.length} balita, ${laporanList.length} laporan).`,
+      'info',
+      { title: 'Data Diperbarui' }
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -298,13 +332,7 @@ export default function DashboardBidan({ navigation }) {
 
               <TouchableOpacity
                 style={styles.primaryHeroBtn}
-                onPress={() =>
-                  showToast(
-                    `Sinkronisasi selesai (${balitaList.length} balita, ${laporanList.length} laporan).`,
-                    'info',
-                    { title: 'Data Diperbarui' }
-                  )
-                }
+                onPress={handleRefreshData}
                 activeOpacity={0.85}
               >
                 <Ionicons name="refresh" size={17} color="#FFFFFF" />
@@ -313,11 +341,11 @@ export default function DashboardBidan({ navigation }) {
             </View>
           </View>
 
-          {/* 2. Metric Cards Grid (1-2 cols HP, 4 cols Tablet) */}
+          {/* 2. Metric Cards Grid (1-2 cols HP, 4 cols Tablet — Interaktif) */}
           <View style={styles.metricsGrid}>
             {metricCards.map((card) => (
-              <View
-                key={card.title}
+              <TouchableOpacity
+                key={card.key}
                 style={[
                   styles.metricCard,
                   isTiny
@@ -326,6 +354,10 @@ export default function DashboardBidan({ navigation }) {
                     ? styles.metricCardQuarter
                     : styles.metricCardHalf,
                 ]}
+                onPress={() => setActiveStatModal(card.key)}
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityLabel={`Lihat detail ${card.title}`}
               >
                 <View style={styles.metricTop}>
                   <View style={styles.flexOne}>
@@ -348,7 +380,15 @@ export default function DashboardBidan({ navigation }) {
                     {card.sub}
                   </Text>
                 </View>
-              </View>
+                <View style={styles.metricDetailLinkRow}>
+                  <Text style={styles.metricDetailLinkText}>Lihat detail</Text>
+                  <Ionicons
+                    name="arrow-forward"
+                    size={13}
+                    color={COLORS.primary}
+                  />
+                </View>
+              </TouchableOpacity>
             ))}
           </View>
 
@@ -631,6 +671,253 @@ export default function DashboardBidan({ navigation }) {
       </ScrollView>
 
       <BidanNavBar activeTab="Dashboard" />
+
+      {/* Modal Detail 4 Kartu Statistik Bidan */}
+      <Modal
+        visible={Boolean(activeStatModal)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveStatModal(null)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setActiveStatModal(null)}
+        >
+          <Pressable style={styles.statModalCard} onPress={() => {}}>
+            <View style={styles.statModalHeader}>
+              <Text style={styles.modalTitle}>
+                {activeStatModal === 'posyandu'
+                  ? `Daftar Posyandu (${posyanduList.length})`
+                  : activeStatModal === 'kader'
+                  ? `Daftar Kader Posyandu (${kaderListAll.length})`
+                  : activeStatModal === 'balita'
+                  ? `Daftar Balita Terdaftar (${balitaList.length})`
+                  : `Rincian Laporan Bulanan (${laporanList.length})`}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setActiveStatModal(null)}
+                style={styles.statModalCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.statModalScroll}
+              contentContainerStyle={styles.statModalList}
+              showsVerticalScrollIndicator={false}
+            >
+              {activeStatModal === 'posyandu' &&
+                posyanduList.map((pos) => {
+                  const kaderPj = usersList
+                    .filter(
+                      (u) =>
+                        u.role === 'kader' &&
+                        (u.posyandu === pos.nama_posyandu ||
+                          u.posyandu === pos.banjar)
+                    )
+                    .map((u) => u.namaLengkap)
+                    .join(', ');
+                  const jumlahBalitaPos = balitaList.filter(
+                    (b) =>
+                      b.nama_posyandu === pos.banjar ||
+                      b.nama_posyandu === pos.nama_posyandu
+                  ).length;
+                  return (
+                    <View key={pos.id_posyandu} style={styles.statDetailItem}>
+                      <View style={styles.statDetailTop}>
+                        <Text style={styles.statDetailName}>
+                          {pos.nama_posyandu}
+                        </Text>
+                        <View style={styles.statCountBadge}>
+                          <Text style={styles.statCountBadgeText}>
+                            {jumlahBalitaPos} balita
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.statDetailMeta}>
+                        Wilayah: {pos.banjar} • Jadwal: {pos.jadwal}
+                      </Text>
+                      <Text style={styles.statDetailSub}>
+                        Kader PJ: {kaderPj || 'Belum ditugaskan'}
+                      </Text>
+                    </View>
+                  );
+                })}
+
+              {activeStatModal === 'kader' &&
+                kaderListAll.map((kader) => {
+                  const isAktif = kader.status === 'Aktif';
+                  return (
+                    <View key={kader.id} style={styles.statDetailItem}>
+                      <View style={styles.statDetailTop}>
+                        <Text style={styles.statDetailName}>
+                          {kader.namaLengkap}
+                        </Text>
+                        <View
+                          style={[
+                            styles.statStatusPill,
+                            isAktif
+                              ? styles.statStatusOk
+                              : styles.statStatusWarn,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statStatusText,
+                              isAktif
+                                ? styles.statStatusTextOk
+                                : styles.statStatusTextWarn,
+                            ]}
+                          >
+                            {kader.status}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.statDetailMeta}>
+                        @{kader.username} • {kader.posyandu}
+                      </Text>
+                    </View>
+                  );
+                })}
+
+              {activeStatModal === 'balita' &&
+                balitaList.map((b) => {
+                  const riwayat = riwayatKmsByBalita[b.id_balita] || [];
+                  const latest =
+                    riwayat.length > 0 ? riwayat[riwayat.length - 1] : null;
+                  const statusLabel =
+                    latest?.status_gizi || 'Belum Ditimbang';
+                  const isWarn = Boolean(latest?.perlu_perhatian);
+                  return (
+                    <View key={b.id_balita} style={styles.statDetailItem}>
+                      <View style={styles.statDetailTop}>
+                        <Text style={styles.statDetailName}>
+                          {b.nama_balita}
+                        </Text>
+                        <View
+                          style={[
+                            styles.statStatusPill,
+                            isWarn
+                              ? styles.statStatusWarn
+                              : styles.statStatusOk,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statStatusText,
+                              isWarn
+                                ? styles.statStatusTextWarn
+                                : styles.statStatusTextOk,
+                            ]}
+                          >
+                            {statusLabel}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.statDetailMeta}>
+                        Umur {hitungUmurBulan(b.tanggal_lahir)} bln •{' '}
+                        {b.nama_posyandu} • Ortu: {b.nama_orang_tua}
+                      </Text>
+                    </View>
+                  );
+                })}
+
+              {activeStatModal === 'laporan' &&
+                (laporanList.length === 0 ? (
+                  <Text style={styles.statDetailMeta}>
+                    Belum ada laporan bulanan tercatat.
+                  </Text>
+                ) : (
+                  laporanList.map((lap) => {
+                    const isDone =
+                      lap.status === 'Tervalidasi' || lap.status === 'Final';
+                    return (
+                      <View key={lap.id_laporan} style={styles.statDetailItem}>
+                        <View style={styles.statDetailTop}>
+                          <Text style={styles.statDetailName}>
+                            {lap.banjar}
+                          </Text>
+                          <View
+                            style={[
+                              styles.statStatusPill,
+                              isDone
+                                ? styles.statStatusOk
+                                : styles.statStatusWarn,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.statStatusText,
+                                isDone
+                                  ? styles.statStatusTextOk
+                                  : styles.statStatusTextWarn,
+                              ]}
+                            >
+                              {lap.status}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={styles.statDetailMeta}>
+                          Periode: {lap.bulan} {lap.tahun} • {lap.hadir}/
+                          {lap.totalBalita} hadir • Kader: {lap.kader}
+                        </Text>
+                      </View>
+                    );
+                  })
+                ))}
+            </ScrollView>
+
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                style={styles.modalGhostBtn}
+                onPress={() => setActiveStatModal(null)}
+              >
+                <Text style={styles.modalGhostText}>Tutup</Text>
+              </TouchableOpacity>
+              {activeStatModal === 'kader' && (
+                <TouchableOpacity
+                  style={styles.modalPrimaryBtn}
+                  onPress={() => {
+                    setActiveStatModal(null);
+                    navigation.navigate('KelolaPengguna');
+                  }}
+                >
+                  <Text style={styles.modalPrimaryText}>
+                    Buka Kelola Pengguna →
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {activeStatModal === 'balita' && (
+                <TouchableOpacity
+                  style={styles.modalPrimaryBtn}
+                  onPress={() => {
+                    setActiveStatModal(null);
+                    navigation.navigate('DataBalita');
+                  }}
+                >
+                  <Text style={styles.modalPrimaryText}>
+                    Lihat Semua Data Balita →
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {activeStatModal === 'laporan' && (
+                <TouchableOpacity
+                  style={styles.modalPrimaryBtn}
+                  onPress={() => {
+                    setActiveStatModal(null);
+                    navigation.navigate('RekapLaporan');
+                  }}
+                >
+                  <Text style={styles.modalPrimaryText}>
+                    Buka Rekap &amp; Laporan →
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Modal Periode Grafik */}
       <Modal
@@ -1207,5 +1494,112 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  metricDetailLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderSubtle,
+  },
+  metricDetailLinkText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  statModalCard: {
+    width: '100%',
+    maxWidth: 480,
+    maxHeight: '84%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+    alignSelf: 'center',
+  },
+  statModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  statModalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 999,
+    backgroundColor: COLORS.surfacePage,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statModalScroll: {
+    maxHeight: 380,
+  },
+  statModalList: {
+    gap: 10,
+    paddingBottom: 4,
+  },
+  statDetailItem: {
+    backgroundColor: COLORS.surfacePage,
+    borderRadius: 12,
+    padding: 12,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  statDetailTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  statDetailName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  statDetailMeta: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
+  },
+  statDetailSub: {
+    fontSize: 11.5,
+    color: COLORS.textMuted,
+  },
+  statCountBadge: {
+    backgroundColor: COLORS.mintSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  statCountBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  statStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  statStatusOk: {
+    backgroundColor: COLORS.emeraldSoft,
+  },
+  statStatusWarn: {
+    backgroundColor: COLORS.warningSoft,
+  },
+  statStatusText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  statStatusTextOk: {
+    color: COLORS.emerald,
+  },
+  statStatusTextWarn: {
+    color: COLORS.warning,
   },
 });

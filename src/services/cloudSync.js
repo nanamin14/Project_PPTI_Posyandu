@@ -111,3 +111,113 @@ export async function pushCloudData(baseUrl, snapshot) {
     };
   }
 }
+
+/**
+ * Menggabungkan dua array berdasarkan field ID unik (tanpa menimpa item yang hanya ada di satu sisi).
+ * Jika ID sama, memilih versi dengan updatedAt lebih baru (atau fallback ke sisi yang lebih baru).
+ */
+function mergeArrayById(localArr = [], remoteArr = [], idField, preferRemoteOnTie = true) {
+  const safeLocal = Array.isArray(localArr) ? localArr : [];
+  const safeRemote = Array.isArray(remoteArr) ? remoteArr : [];
+  const map = new Map();
+
+  safeLocal.forEach((item) => {
+    if (!item || item[idField] === undefined || item[idField] === null) return;
+    map.set(String(item[idField]), item);
+  });
+
+  safeRemote.forEach((remoteItem) => {
+    if (!remoteItem || remoteItem[idField] === undefined || remoteItem[idField] === null) {
+      return;
+    }
+    const key = String(remoteItem[idField]);
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, remoteItem);
+      return;
+    }
+    const localItemTs = Number(existing.updatedAt || 0);
+    const remoteItemTs = Number(remoteItem.updatedAt || 0);
+    if (remoteItemTs > localItemTs) {
+      map.set(key, remoteItem);
+    } else if (localItemTs === remoteItemTs && preferRemoteOnTie) {
+      map.set(key, remoteItem);
+    }
+  });
+
+  return Array.from(map.values());
+}
+
+/**
+ * Smart Merge dua arah untuk sinkronisasi awal (Web <-> Mobile):
+ * Menggabungkan balitaList, kunjunganList, usersList, posyanduList, laporanStatusMap,
+ * dan readNotificationIds berdasarkan ID unik agar data dari kedua perangkat tidak saling menimpa.
+ */
+export function smartMergeSnapshots(localSnapshot = {}, remoteSnapshot = {}) {
+  const localTs = Number(localSnapshot?.updatedAt || 0);
+  const remoteTs = Number(remoteSnapshot?.updatedAt || 0);
+  const preferRemote = remoteTs >= localTs;
+
+  const balitaList = mergeArrayById(
+    localSnapshot.balitaList,
+    remoteSnapshot.balitaList,
+    'id_balita',
+    preferRemote
+  );
+
+  const kunjunganList = mergeArrayById(
+    localSnapshot.kunjunganList,
+    remoteSnapshot.kunjunganList,
+    'id_kunjungan',
+    preferRemote
+  ).sort((a, b) => {
+    const keyA = `${a.tanggal || ''} ${a.waktu_catat || ''}`;
+    const keyB = `${b.tanggal || ''} ${b.waktu_catat || ''}`;
+    return keyB.localeCompare(keyA);
+  });
+
+  const usersList = mergeArrayById(
+    localSnapshot.usersList,
+    remoteSnapshot.usersList,
+    'id',
+    preferRemote
+  );
+
+  const posyanduList = mergeArrayById(
+    localSnapshot.posyanduList,
+    remoteSnapshot.posyanduList,
+    'id_posyandu',
+    preferRemote
+  );
+
+  const laporanStatusMap = preferRemote
+    ? {
+        ...(localSnapshot.laporanStatusMap || {}),
+        ...(remoteSnapshot.laporanStatusMap || {}),
+      }
+    : {
+        ...(remoteSnapshot.laporanStatusMap || {}),
+        ...(localSnapshot.laporanStatusMap || {}),
+      };
+
+  const readNotificationIds = Array.from(
+    new Set([
+      ...(Array.isArray(localSnapshot.readNotificationIds)
+        ? localSnapshot.readNotificationIds
+        : []),
+      ...(Array.isArray(remoteSnapshot.readNotificationIds)
+        ? remoteSnapshot.readNotificationIds
+        : []),
+    ])
+  );
+
+  return {
+    balitaList,
+    kunjunganList,
+    usersList,
+    posyanduList,
+    laporanStatusMap,
+    readNotificationIds,
+    updatedAt: Math.max(localTs, remoteTs, Date.now()),
+  };
+}

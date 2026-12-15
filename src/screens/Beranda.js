@@ -111,6 +111,7 @@ export default function Beranda({ navigation, route }) {
       : [];
   const [notifModalVisible, setNotifModalVisible] = useState(false);
   const [selectedHistoryTarget, setSelectedHistoryTarget] = useState(null);
+  const [activeStatModal, setActiveStatModal] = useState(null); // null | 'hadir' | 'perhatian'
 
   // Kelompokkan Kunjungan Terakhir per balitaId agar setiap balita hanya muncul 1x (pengukuran terbaru)
   const groupedKunjungan = useMemo(() => {
@@ -145,14 +146,67 @@ export default function Beranda({ navigation, route }) {
   const tanggalHariIni = useMemo(() => formatTanggalIndonesia(new Date()), []);
 
   const jumlahHadir = useMemo(
-    () => kunjunganList.filter((item) => item.hadir === 1).length,
-    [kunjunganList]
+    () => groupedKunjungan.filter((g) => g.latest.hadir === 1).length,
+    [groupedKunjungan]
   );
 
-  const jumlahPerluPerhatian = useMemo(
-    () => kunjunganList.filter((item) => item.perlu_perhatian).length,
-    [kunjunganList]
+  const perhatianGroups = useMemo(() => {
+    const fromToday = groupedKunjungan.filter((g) => {
+      const st = String(g.latest.status_gizi || '').toLowerCase();
+      return (
+        g.latest.perlu_perhatian ||
+        st.includes('bgm') ||
+        st.includes('waspada') ||
+        st.includes('kurang') ||
+        st.includes('stunting') ||
+        st.includes('rujuk')
+      );
+    });
+    if (fromToday.length > 0) return fromToday;
+
+    // Jika hari ini belum ada kasus perhatian, tampilkan kasus perhatian terbaru dari seluruh riwayat
+    const map = new Map();
+    allKunjunganList.forEach((rec) => {
+      const st = String(rec.status_gizi || '').toLowerCase();
+      const isAttn =
+        rec.perlu_perhatian ||
+        st.includes('bgm') ||
+        st.includes('waspada') ||
+        st.includes('kurang') ||
+        st.includes('stunting') ||
+        st.includes('rujuk');
+      if (!isAttn) return;
+      const key = String(rec.id_balita);
+      if (!map.has(key)) {
+        const matchedBalita = balitaList.find(
+          (b) => String(b.id_balita) === key
+        );
+        const fullHistory = allKunjunganList.filter(
+          (k) => String(k.id_balita) === key
+        );
+        map.set(key, {
+          latest: rec,
+          totalCount: Math.max(fullHistory.length, 1),
+          balita: matchedBalita || {
+            id_balita: rec.id_balita,
+            nama_balita: rec.nama_balita,
+            nama_orang_tua: rec.nama_orang_tua,
+            jenis_kelamin: rec.jenis_kelamin,
+            umur_bulan: rec.umur_bulan,
+          },
+          history: fullHistory.length > 0 ? fullHistory : [rec],
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [groupedKunjungan, allKunjunganList, balitaList]);
+
+  const hadirGroups = useMemo(
+    () => groupedKunjungan.filter((g) => g.latest.hadir === 1),
+    [groupedKunjungan]
   );
+
+  const jumlahPerluPerhatian = perhatianGroups.length;
 
   const rasioKehadiran = Math.min(
     100,
@@ -238,13 +292,11 @@ export default function Beranda({ navigation, route }) {
               name={
                 cloudSyncStatus === 'synced'
                   ? 'cloud-done-outline'
-                  : cloudSyncStatus === 'error'
-                  ? 'cloud-offline-outline'
                   : cloudSyncStatus === 'syncing'
                   ? 'sync-outline'
-                  : 'phone-portrait-outline'
+                  : 'cloud-offline-outline'
               }
-              size={14}
+              size={15}
               color={
                 cloudSyncStatus === 'synced'
                   ? COLORS.emerald
@@ -321,8 +373,14 @@ export default function Beranda({ navigation, route }) {
         </View>
 
         <View style={[styles.summaryRow, isNarrow && styles.summaryColumn]}>
-          {/* Kartu 1: Balita Hadir */}
-          <View style={[styles.card, styles.summaryCard]}>
+          {/* Kartu 1: Balita Hadir (Interaktif) */}
+          <TouchableOpacity
+            style={[styles.card, styles.summaryCard]}
+            onPress={() => setActiveStatModal('hadir')}
+            activeOpacity={0.82}
+            accessibilityRole="button"
+            accessibilityLabel="Lihat detail Balita Hadir"
+          >
             <View style={styles.summaryHeader}>
               <Text style={styles.summaryLabel}>Balita Hadir</Text>
               <View style={styles.summaryIconCircle}>
@@ -345,9 +403,20 @@ export default function Beranda({ navigation, route }) {
                 ]}
               />
             </View>
-          </View>
+            <View style={styles.summaryDetailLink}>
+              <Text style={styles.summaryDetailLinkText}>Lihat detail</Text>
+              <Ionicons name="arrow-forward" size={12} color={COLORS.primary} />
+            </View>
+          </TouchableOpacity>
 
-          <View style={[styles.card, styles.summaryCard]}>
+          {/* Kartu 2: Perlu Perhatian (Interaktif) */}
+          <TouchableOpacity
+            style={[styles.card, styles.summaryCard]}
+            onPress={() => setActiveStatModal('perhatian')}
+            activeOpacity={0.82}
+            accessibilityRole="button"
+            accessibilityLabel="Lihat detail Balita Perlu Perhatian"
+          >
             <View style={styles.summaryHeader}>
               <Text style={styles.summaryLabel}>Perlu Perhatian</Text>
               <View style={styles.summaryIconCircle}>
@@ -370,7 +439,11 @@ export default function Beranda({ navigation, route }) {
                 ]}
               />
             </View>
-          </View>
+            <View style={styles.summaryDetailLink}>
+              <Text style={styles.summaryDetailLinkText}>Lihat detail</Text>
+              <Ionicons name="arrow-forward" size={12} color={COLORS.primary} />
+            </View>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.actionsSection}>
@@ -663,6 +736,141 @@ export default function Beranda({ navigation, route }) {
         </Pressable>
       </Modal>
 
+      {/* Modal Detail Statistik Beranda Kader (Balita Hadir & Perlu Perhatian) */}
+      <Modal
+        visible={Boolean(activeStatModal)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveStatModal(null)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setActiveStatModal(null)}
+        >
+          <Pressable style={styles.statModalCard} onPress={() => {}}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {activeStatModal === 'hadir'
+                  ? `Balita Hadir Hari Ini (${hadirGroups.length})`
+                  : `Balita Perlu Perhatian (${perhatianGroups.length})`}
+              </Text>
+              <TouchableOpacity onPress={() => setActiveStatModal(null)}>
+                <Ionicons name="close" size={22} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.statModalScroll}
+              contentContainerStyle={styles.statModalList}
+              showsVerticalScrollIndicator={false}
+            >
+              {activeStatModal === 'hadir' ? (
+                hadirGroups.length === 0 ? (
+                  <View style={styles.statEmptyBox}>
+                    <Text style={styles.statEmptyText}>
+                      Belum ada balita yang tercatat hadir / ditimbang pada sesi
+                      hari ini.
+                    </Text>
+                  </View>
+                ) : (
+                  hadirGroups.map((group) => {
+                    const rec = group.latest;
+                    return (
+                      <TouchableOpacity
+                        key={String(rec.id_balita)}
+                        style={styles.statDetailCard}
+                        onPress={() => {
+                          setActiveStatModal(null);
+                          setSelectedHistoryTarget(group);
+                        }}
+                        activeOpacity={0.82}
+                      >
+                        <View style={styles.statDetailTop}>
+                          <Text style={styles.statDetailName} numberOfLines={1}>
+                            {rec.nama_balita}
+                          </Text>
+                          <View style={styles.statOkBadge}>
+                            <Text style={styles.statOkBadgeText}>
+                              {rec.status_gizi || 'Tercatat'}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={styles.statDetailMeta}>
+                          Jam {rec.waktu_catat || '-'} WITA • BB{' '}
+                          {rec.berat_badan} kg • TB {rec.tinggi_badan} cm
+                        </Text>
+                        <Text style={styles.statDetailHint}>
+                          Ketuk untuk membuka Riwayat Kunjungan →
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })
+                )
+              ) : perhatianGroups.length === 0 ? (
+                <View style={styles.statEmptyBox}>
+                  <Text style={styles.statEmptyText}>
+                    Tidak ada balita dengan status BGM, Waspada, atau Rujukan
+                    Meja 5 saat ini.
+                  </Text>
+                </View>
+              ) : (
+                perhatianGroups.map((group) => {
+                  const rec = group.latest;
+                  return (
+                    <View
+                      key={String(rec.id_balita)}
+                      style={styles.statDetailCardWarn}
+                    >
+                      <View style={styles.statDetailTop}>
+                        <Text style={styles.statDetailName} numberOfLines={1}>
+                          {rec.nama_balita}
+                        </Text>
+                        <View style={styles.statWarnBadge}>
+                          <Text style={styles.statWarnBadgeText}>
+                            {rec.status_gizi || 'Perlu Perhatian'}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.statDetailMeta}>
+                        BB {rec.berat_badan} kg • TB {rec.tinggi_badan} cm •
+                        Umur {rec.umur_bulan} bln
+                      </Text>
+                      {rec.catatan ? (
+                        <Text style={styles.statDetailNote}>{rec.catatan}</Text>
+                      ) : null}
+                      <View style={styles.statQuickActions}>
+                        <TouchableOpacity
+                          style={styles.statQuickBtnGhost}
+                          onPress={() => {
+                            setActiveStatModal(null);
+                            setSelectedHistoryTarget(group);
+                          }}
+                        >
+                          <Text style={styles.statQuickBtnGhostText}>
+                            Riwayat
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.statQuickBtnPrimary}
+                          onPress={() => {
+                            setActiveStatModal(null);
+                            handleOpenGrafikKMS(group.balita);
+                          }}
+                        >
+                          <Text style={styles.statQuickBtnPrimaryText}>
+                            Grafik KMS →
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <RiwayatKunjunganModal
         visible={Boolean(selectedHistoryTarget)}
         balita={selectedHistoryTarget?.balita}
@@ -743,11 +951,13 @@ const styles = StyleSheet.create({
   },
   headerStatusPill: {
     backgroundColor: COLORS.mintLight,
+    height: 32,
     paddingHorizontal: 10,
-    paddingVertical: 4,
     borderRadius: 9999,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
   },
   emeraldDot: {
     width: 8,
@@ -1298,5 +1508,144 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 999,
     backgroundColor: COLORS.danger,
+  },
+  summaryDetailLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    marginTop: 8,
+  },
+  summaryDetailLinkText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  statModalCard: {
+    width: '100%',
+    maxWidth: 460,
+    maxHeight: '82%',
+    backgroundColor: COLORS.background,
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+    alignSelf: 'center',
+  },
+  statModalScroll: {
+    maxHeight: 380,
+  },
+  statModalList: {
+    gap: 10,
+    paddingBottom: 4,
+  },
+  statEmptyBox: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+  },
+  statEmptyText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  statDetailCard: {
+    backgroundColor: COLORS.surfaceSubtle,
+    borderRadius: 12,
+    padding: 12,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+  },
+  statDetailCardWarn: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  statDetailTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  statDetailName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    flex: 1,
+  },
+  statOkBadge: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  statOkBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: COLORS.emerald,
+  },
+  statWarnBadge: {
+    backgroundColor: COLORS.warningSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  statWarnBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: COLORS.warning,
+  },
+  statDetailMeta: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  statDetailHint: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.primary,
+    marginTop: 2,
+  },
+  statDetailNote: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
+  },
+  statQuickActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  statQuickBtnGhost: {
+    flex: 1,
+    height: 36,
+    borderRadius: 9,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statQuickBtnGhostText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  statQuickBtnPrimary: {
+    flex: 1,
+    height: 36,
+    borderRadius: 9,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statQuickBtnPrimaryText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

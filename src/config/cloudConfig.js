@@ -5,11 +5,12 @@ import {
 } from '../utils/storage';
 
 /**
- * URL default Firebase Realtime Database.
- * Anda bisa mengisi URL di sini (contoh: 'https://nama-proyek-default-rtdb.asia-southeast1.firebasedatabase.app')
- * ATAU langsung menempelkannya di layar Profil Akun > Sinkronisasi Cloud tanpa perlu restart server.
+ * URL default Firebase Realtime Database (isi di sini agar Web & Mobile otomatis terhubung
+ * ke database cloud yang sama tanpa perlu mengetik ulang di HP).
+ * Contoh: 'https://nama-proyek-default-rtdb.asia-southeast1.firebasedatabase.app'
+ * Bisa juga diisi lewat env EXPO_PUBLIC_FIREBASE_URL atau langsung di layar Profil Akun.
  */
-export const DEFAULT_FIREBASE_URL = '';
+export const DEFAULT_FIREBASE_URL = process.env.EXPO_PUBLIC_FIREBASE_URL || '';
 
 export const FIREBASE_URL_STORAGE_KEY = '@sip_firebase_url_v1';
 
