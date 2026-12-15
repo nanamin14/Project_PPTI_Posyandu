@@ -10,7 +10,7 @@ import {
  * Contoh: 'https://nama-proyek-default-rtdb.asia-southeast1.firebasedatabase.app'
  * Bisa juga diisi lewat env EXPO_PUBLIC_FIREBASE_URL atau langsung di layar Profil Akun.
  */
-export const DEFAULT_FIREBASE_URL = process.env.EXPO_PUBLIC_FIREBASE_URL || '';
+export const DEFAULT_FIREBASE_URL = process.env.EXPO_PUBLIC_FIREBASE_URL || 'https://posyandu-sesandan-default-rtdb.asia-southeast1.firebasedatabase.app/';
 
 export const FIREBASE_URL_STORAGE_KEY = '@sip_firebase_url_v1';
 
@@ -34,8 +34,9 @@ export function isValidFirebaseUrl(url) {
 
 export async function getSavedFirebaseUrl() {
   const stored = await getStorageItem(FIREBASE_URL_STORAGE_KEY);
-  if (stored !== null && stored !== undefined) {
-    return normalizeFirebaseUrl(stored);
+  const cleanStored = normalizeFirebaseUrl(stored);
+  if (cleanStored) {
+    return cleanStored;
   }
   return normalizeFirebaseUrl(DEFAULT_FIREBASE_URL);
 }

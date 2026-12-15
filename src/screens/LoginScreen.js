@@ -51,7 +51,11 @@ export default function LoginScreen({ navigation }) {
     setLoading(true);
     try {
       const result = await login({ identifier, password, role });
-      if (!result.ok) setErrorMsg(result.error);
+      if (!result.ok) {
+        setErrorMsg(
+          result.error || result.message || 'Username atau kata sandi salah.'
+        );
+      }
     } catch {
       setErrorMsg('Terjadi kesalahan saat masuk. Coba lagi.');
     } finally {
@@ -252,8 +256,9 @@ export default function LoginScreen({ navigation }) {
               </View>
 
               <Text style={styles.credentialHint}>
-                Akun uji coba: kader_sesandankaja / bidan_sesandan — kata sandi
-                sesandan123
+                {role === 'bidan'
+                  ? 'Akun uji coba Bidan: bidan_sesandan • Kata sandi: sesandan123'
+                  : 'Akun Kader wilayah: kader_sesandankaja, kader_sesandantengah, kader_sesandankelod, kader_sesandankangin • Kata sandi: sesandan123'}
               </Text>
 
               <TouchableOpacity

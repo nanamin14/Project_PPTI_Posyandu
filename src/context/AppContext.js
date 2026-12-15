@@ -37,6 +37,7 @@ import {
   SEED_KUNJUNGAN,
   SEED_USERS,
   computeLaporanBulanan,
+  ensureDefaultUsers,
   formatTanggalLahirDisplay,
   hitungStatusGizi,
   hitungUmurBulan,
@@ -56,7 +57,9 @@ const DEFAULT_SNAPSHOT = {
 function mergeWithDefaults(raw = {}) {
   const safe = raw && typeof raw === 'object' ? raw : {};
   return {
-    usersList: Array.isArray(safe.usersList) ? safe.usersList : SEED_USERS,
+    usersList: ensureDefaultUsers(
+      Array.isArray(safe.usersList) ? safe.usersList : SEED_USERS
+    ),
     posyanduList: Array.isArray(safe.posyanduList)
       ? safe.posyanduList
       : INITIAL_POSYANDU_LIST,
@@ -256,20 +259,34 @@ export function AppProvider({ children }) {
         return pushSnapshotToCloud(cleanUrl, seeded);
       }
 
-      // Smart Merge pada sinkronisasi awal / manual agar data dari Web & HP digabung berdasarkan ID unik
+      // Smart Merge / Union Merge pada sinkronisasi awal / manual agar data dari Web & HP
+      // digabung berdasarkan ID unik tanpa saling menimpa
       if (smartMerge) {
-        const merged = smartMergeSnapshots(local, remote);
-        const remoteHadFewerOrDifferent =
-          merged.balitaList.length !== (remote.balitaList || []).length ||
-          merged.kunjunganList.length !== (remote.kunjunganList || []).length ||
-          merged.usersList.length !== (remote.usersList || []).length ||
-          merged.posyanduList.length !== (remote.posyanduList || []).length ||
+        const merged = mergeWithDefaults(smartMergeSnapshots(local, remote));
+        const sameIdSet = (a = [], b = [], field) => {
+          if (a.length !== b.length) return false;
+          const setB = new Set(b.map((x) => String(x?.[field])));
+          return a.every((x) => setB.has(String(x?.[field])));
+        };
+        const remoteNeedsUpdate =
+          !sameIdSet(merged.balitaList, remote.balitaList || [], 'id_balita') ||
+          !sameIdSet(
+            merged.kunjunganList,
+            remote.kunjunganList || [],
+            'id_kunjungan'
+          ) ||
+          !sameIdSet(merged.usersList, remote.usersList || [], 'id') ||
+          !sameIdSet(
+            merged.posyanduList,
+            remote.posyanduList || [],
+            'id_posyandu'
+          ) ||
           merged.readNotificationIds.length !==
             (remote.readNotificationIds || []).length ||
           localTs > remoteTs;
 
         applySnapshotToState(merged, true);
-        if (remoteHadFewerOrDifferent) {
+        if (remoteNeedsUpdate) {
           return pushSnapshotToCloud(cleanUrl, merged);
         }
         lastSyncedAtRef.current = Math.max(lastSyncedAtRef.current, remoteTs);
@@ -597,29 +614,42 @@ export function AppProvider({ children }) {
       return result;
     }
 
-    // Mode lokal: validasi langsung terhadap dataRef.current.usersList yang persisten
-    const clean = String(identifier || '').trim().toLowerCase();
-    const list = dataRef.current.usersList || SEED_USERS;
+    // Mode lokal: validasi dinamis terhadap seluruh usersList di AppContext
+    // (mendukung input dengan/tanpa awalan '@', case-insensitive, dan akun tambahan Bidan)
+    const clean = String(identifier || '')
+      .trim()
+      .replace(/^@+/, '')
+      .toLowerCase();
+    const cleanPass = String(password || '').trim();
+
+    if (!clean) {
+      const msg = 'Masukkan username atau email terlebih dahulu.';
+      return { ok: false, error: msg, message: msg };
+    }
+    if (!cleanPass) {
+      const msg = 'Masukkan kata sandi terlebih dahulu.';
+      return { ok: false, error: msg, message: msg };
+    }
+
+    const list = ensureDefaultUsers(dataRef.current.usersList || SEED_USERS);
     const matched = list.find(
       (u) =>
         u.role === role &&
-        (u.username.toLowerCase() === clean ||
-          (u.email || '').toLowerCase() === clean)
+        (String(u.username || '').trim().toLowerCase() === clean ||
+          String(u.email || '').trim().toLowerCase() === clean)
     );
     if (!matched) {
-      return {
-        ok: false,
-        message: 'Username/email tidak ditemukan untuk peran yang dipilih.',
-      };
+      const msg = 'Username/email tidak ditemukan untuk peran yang dipilih.';
+      return { ok: false, error: msg, message: msg };
     }
     if (matched.status !== 'Aktif') {
-      return {
-        ok: false,
-        message: 'Akun ini sedang dinonaktifkan oleh Bidan Desa.',
-      };
+      const msg =
+        'Akun ini sedang dinonaktifkan oleh Bidan Desa. Hubungi Bidan untuk mengaktifkan kembali.';
+      return { ok: false, error: msg, message: msg };
     }
-    if (matched.password && password !== matched.password) {
-      return { ok: false, message: 'Kata sandi tidak sesuai.' };
+    if (matched.password && cleanPass !== matched.password) {
+      const msg = 'Kata sandi tidak sesuai.';
+      return { ok: false, error: msg, message: msg };
     }
 
     setCurrentUser(matched);
@@ -710,7 +740,12 @@ export function AppProvider({ children }) {
     commitDataUpdate((prev) => ({
       usersList: prev.usersList.map((u) =>
         u.id === id
-          ? { ...u, status: u.status === 'Aktif' ? 'Nonaktif' : 'Aktif' }
+          ? {
+              ...u,
+              status: u.status === 'Aktif' ? 'Nonaktif' : 'Aktif',
+              statusToggledByBidan: true,
+              updatedAt: Date.now(),
+            }
           : u
       ),
     }));

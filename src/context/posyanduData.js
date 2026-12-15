@@ -219,7 +219,16 @@ export const INITIAL_USERS_LIST = [
     email: 'gede@poskesdessesandan.id',
     role: 'kader',
     posyandu: 'Posyandu Banjar Sesandan Kelod',
-    status: 'Nonaktif',
+    status: 'Aktif',
+  },
+  {
+    id: 'usr-5',
+    namaLengkap: 'Ni Komang Sri Wahyuni',
+    username: 'kader_sesandankangin',
+    email: 'sri@poskesdessesandan.id',
+    role: 'kader',
+    posyandu: 'Posyandu Banjar Sesandan Kangin',
+    status: 'Aktif',
   },
 ];
 
@@ -509,6 +518,45 @@ export const SEED_USERS = INITIAL_USERS_LIST.map((u) => ({
   password: DEFAULT_PASSWORD_DEMO,
   ...u,
 }));
+
+export const DEFAULT_USERS = SEED_USERS;
+
+/**
+ * Migrasi aman usersList: memastikan kelima akun default wilayah tersedia & aktif
+ * (termasuk kader_sesandankangin dan migrasi kader_sesandankelod lama yang belum diubah Bidan)
+ * tanpa menghapus akun tambahan yang dibuat oleh Bidan.
+ */
+export function ensureDefaultUsers(existingUsers = []) {
+  const list = Array.isArray(existingUsers) ? [...existingUsers] : [];
+  const normalized = list.map((u) => {
+    if (
+      u &&
+      String(u.username || '').toLowerCase() === 'kader_sesandankelod' &&
+      u.status === 'Nonaktif' &&
+      !u.statusToggledByBidan
+    ) {
+      return {
+        ...u,
+        status: 'Aktif',
+        password: u.password || DEFAULT_PASSWORD_DEMO,
+      };
+    }
+    return u;
+  });
+
+  const existingUsernames = new Set(
+    normalized.map((u) => String(u?.username || '').toLowerCase())
+  );
+
+  DEFAULT_USERS.forEach((defUser) => {
+    if (!existingUsernames.has(defUser.username.toLowerCase())) {
+      normalized.push({ ...defUser });
+      existingUsernames.add(defUser.username.toLowerCase());
+    }
+  });
+
+  return normalized;
+}
 
 /** Riwayat KMS seed diratakan menjadi daftar kunjungan (terbaru di depan). */
 export const SEED_KUNJUNGAN = (() => {

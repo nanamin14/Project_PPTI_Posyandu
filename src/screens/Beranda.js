@@ -273,7 +273,7 @@ export default function Beranda({ navigation, route }) {
           </View>
           <View>
             <Text style={styles.headerOrgName} numberOfLines={1}>
-              Poskesdes Sesandan
+              {currentUser?.posyandu || 'Poskesdes Sesandan'}
             </Text>
             <Text style={styles.headerTitle} numberOfLines={1}>
               Beranda

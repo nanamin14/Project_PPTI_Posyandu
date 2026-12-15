@@ -51,7 +51,9 @@ export default function FormDaftar({ navigation }) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 350;
   const isTablet = width >= 720;
-  const { tambahBalita, showToast } = usePosyandu();
+  const { currentUser, tambahBalita, showToast } = usePosyandu();
+  const activePosyanduLabel =
+    currentUser?.posyandu || POSYANDU_KADER.nama_posyandu;
 
   const [namaBalita, setNamaBalita] = useState('');
   const [tanggalLahir, setTanggalLahir] = useState('');
@@ -375,7 +377,7 @@ export default function FormDaftar({ navigation }) {
               <Text style={styles.label}>Posyandu Terdaftar (Otomatis)</Text>
               <View style={styles.lockedInput}>
                 <Text style={styles.lockedInputText} numberOfLines={1}>
-                  {POSYANDU_KADER.nama_posyandu}
+                  {activePosyanduLabel}
                 </Text>
                 <Ionicons
                   name="lock-closed-outline"
