@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -77,6 +76,7 @@ export default function RekapLaporan() {
     laporanList,
     validasiLaporan,
     currentUser,
+    showToast,
   } = usePosyandu();
   const { width } = useWindowDimensions();
   const isTiny = width < 340;
@@ -240,11 +240,12 @@ export default function RekapLaporan() {
 
   const handleOpenExportModal = () => {
     if (rekapRows.length === 0) {
-      Alert.alert(
-        'Data Periode Kosong',
+      showToast(
         `Belum ada data penimbangan pada periode ${
           appliedFilter.bulan === 'ALL' ? 'Semua Bulan' : appliedFilter.bulan
-        } ${appliedFilter.tahun}. Pilih periode lain yang sudah memiliki data terlebih dahulu.`
+        } ${appliedFilter.tahun}.`,
+        'warning',
+        { title: 'Data Periode Kosong' }
       );
       return;
     }
@@ -255,19 +256,21 @@ export default function RekapLaporan() {
     if (isExporting) return;
 
     if (rekapRows.length === 0) {
-      Alert.alert(
-        'Data Periode Kosong',
+      showToast(
         `Belum ada data penimbangan pada periode ${
           appliedFilter.bulan === 'ALL' ? 'Semua Bulan' : appliedFilter.bulan
-        } ${appliedFilter.tahun} untuk diekspor.`
+        } ${appliedFilter.tahun} untuk diekspor.`,
+        'warning',
+        { title: 'Data Periode Kosong' }
       );
       return;
     }
 
     if (type === 'eppgbm' && !rekapRows.some((r) => r.hadir)) {
-      Alert.alert(
-        'Belum Ada Data Penimbangan',
-        'Format e-PPGBM memerlukan minimal 1 balita yang sudah ditimbang pada periode terpilih.'
+      showToast(
+        'Format e-PPGBM memerlukan minimal 1 balita yang sudah ditimbang pada periode terpilih.',
+        'warning',
+        { title: 'Belum Ada Data Penimbangan' }
       );
       return;
     }
@@ -296,10 +299,11 @@ export default function RekapLaporan() {
       const detail =
         error?.message ||
         (typeof error === 'string' ? error : JSON.stringify(error));
-      Alert.alert(
-        'Gagal Mengekspor Laporan',
+      showToast(
         detail ||
-          'Terjadi kesalahan saat membuat file laporan. Silakan coba lagi.'
+          'Terjadi kesalahan saat membuat file laporan. Silakan coba lagi.',
+        'error',
+        { title: 'Gagal Mengekspor Laporan' }
       );
     } finally {
       setExportingType(null);
@@ -311,9 +315,15 @@ export default function RekapLaporan() {
     if (currentLaporan) {
       validasiLaporan(currentLaporan.id_laporan, nextStatus);
     }
-    Alert.alert(
-      nextStatus === 'Final' ? 'Laporan Disimpan Final' : 'Rekap Tervalidasi',
-      `Status laporan periode ${appliedFilter.bulan} ${appliedFilter.tahun} kini "${nextStatus}".`
+    showToast(
+      `Status laporan periode ${appliedFilter.bulan} ${appliedFilter.tahun} kini "${nextStatus}".`,
+      'success',
+      {
+        title:
+          nextStatus === 'Final'
+            ? 'Laporan Disimpan Final'
+            : 'Rekap Tervalidasi',
+      }
     );
   };
 

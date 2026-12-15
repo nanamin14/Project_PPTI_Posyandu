@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -57,6 +56,8 @@ export default function KelolaPengguna() {
     tambahPengguna,
     editPengguna,
     toggleStatusPengguna,
+    showToast,
+    showConfirm,
   } = usePosyandu();
   const { width } = useWindowDimensions();
   const isTiny = width < 340;
@@ -171,7 +172,7 @@ export default function KelolaPengguna() {
         password: password.trim(),
       });
       setFormOpen(false);
-      Alert.alert('Berhasil', `Data akun ${cleanName} diperbarui.`);
+      showToast(`Data akun ${cleanName} berhasil diperbarui!`, 'success');
     } else {
       tambahPengguna({
         namaLengkap: cleanName,
@@ -181,25 +182,30 @@ export default function KelolaPengguna() {
         password: password.trim(),
       });
       setFormOpen(false);
-      Alert.alert('Berhasil', `Akun baru ${cleanName} berhasil ditambahkan.`);
+      showToast(`Akun baru ${cleanName} berhasil ditambahkan!`, 'success');
     }
   };
 
   const handleToggleStatus = (user) => {
-    const nextAction =
-      user.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan kembali';
-    Alert.alert(
-      `${nextAction} Akun`,
-      `Yakin ingin ${nextAction.toLowerCase()} akun ${user.namaLengkap}?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: nextAction,
-          style: user.status === 'Aktif' ? 'destructive' : 'default',
-          onPress: () => toggleStatusPengguna(user.id),
-        },
-      ]
-    );
+    const isDeactivating = user.status === 'Aktif';
+    const nextAction = isDeactivating ? 'Nonaktifkan' : 'Aktifkan kembali';
+    showConfirm({
+      title: `${nextAction} Akun`,
+      message: `Yakin ingin ${nextAction.toLowerCase()} akun ${user.namaLengkap}?`,
+      confirmText: nextAction,
+      cancelText: 'Batal',
+      destructive: isDeactivating,
+      icon: isDeactivating ? 'person-remove-outline' : 'person-add-outline',
+      onConfirm: () => {
+        toggleStatusPengguna(user.id);
+        showToast(
+          `Status akun ${user.namaLengkap} kini ${
+            isDeactivating ? 'Nonaktif' : 'Aktif'
+          }.`,
+          'success'
+        );
+      },
+    });
   };
 
   const handleExportUsers = async () => {
@@ -216,7 +222,13 @@ export default function KelolaPengguna() {
     try {
       await Share.share({ message: lines });
     } catch {
-      Alert.alert('Ekspor Pengguna', lines);
+      showConfirm({
+        title: 'Daftar Pengguna',
+        message: lines,
+        confirmText: 'Tutup',
+        hideCancel: true,
+        icon: 'people-outline',
+      });
     }
   };
 

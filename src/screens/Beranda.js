@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -87,7 +86,7 @@ export default function Beranda({ navigation, route }) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 360;
   const isTablet = width >= 720;
-  const { currentUser, kunjunganHariIni } = usePosyandu();
+  const { currentUser, kunjunganHariIni, showToast } = usePosyandu();
   const namaKader =
     currentUser?.namaLengkap || route?.params?.namaLengkap || 'Rado';
   const [showSample, setShowSample] = useState(false);
@@ -131,7 +130,7 @@ export default function Beranda({ navigation, route }) {
         return;
       }
     }
-    Alert.alert(fallbackTitle, fallbackMessage);
+    showToast(fallbackMessage, 'info', { title: fallbackTitle });
   };
 
   const handleOpenCatatKunjungan = () => {

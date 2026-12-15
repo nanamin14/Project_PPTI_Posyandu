@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -51,7 +50,7 @@ export default function FormDaftar({ navigation }) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 350;
   const isTablet = width >= 720;
-  const { tambahBalita } = usePosyandu();
+  const { tambahBalita, showToast } = usePosyandu();
 
   const [namaBalita, setNamaBalita] = useState('');
   const [tanggalLahir, setTanggalLahir] = useState('');
@@ -118,7 +117,10 @@ export default function FormDaftar({ navigation }) {
 
   const handleSimpan = () => {
     const { isValid, normalizedDate } = validateForm();
-    if (!isValid) return;
+    if (!isValid) {
+      showToast('Lengkapi semua kolom wajib dengan benar.', 'error');
+      return;
+    }
 
     const balitaBaru = tambahBalita({
       nama_balita: namaBalita.trim(),
@@ -127,21 +129,16 @@ export default function FormDaftar({ navigation }) {
       nama_orang_tua: namaOrtu.trim(),
     });
 
-    Alert.alert(
-      'Pendaftaran Berhasil',
-      `${balitaBaru.nama_balita} berhasil didaftarkan di ${POSYANDU_KADER.nama_posyandu}.`,
-      [
-        {
-          text: 'Catat Kunjungan',
-          onPress: () =>
-            navigation.replace('PencatatanKunjungan', { balita: balitaBaru }),
-        },
-        {
-          text: 'Ke Data Balita',
-          onPress: () => navigation.navigate('DataBalita'),
-        },
-      ]
+    showToast(
+      `Data balita ${balitaBaru.nama_balita} berhasil ditambahkan!`,
+      'success'
     );
+    setNamaBalita('');
+    setTanggalLahir('');
+    setJenisKelamin('');
+    setNamaOrtu('');
+    setErrors({});
+    navigation.navigate('DataBalita');
   };
 
   const errorCount = Object.keys(errors).length;

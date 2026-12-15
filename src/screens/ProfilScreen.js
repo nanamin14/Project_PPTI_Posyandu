@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Alert,
   Platform,
   ScrollView,
   StyleSheet,
@@ -34,8 +33,15 @@ const COLORS = {
 };
 
 export default function ProfilScreen({ navigation }) {
-  const { currentUser, logout, balitaList, usersList, laporanList } =
-    usePosyandu();
+  const {
+    currentUser,
+    logout,
+    balitaList,
+    usersList,
+    laporanList,
+    showConfirm,
+    showToast,
+  } = usePosyandu();
   const { width } = useWindowDimensions();
   const isTablet = width >= 720;
 
@@ -53,21 +59,18 @@ export default function ProfilScreen({ navigation }) {
     (isBidan ? POSYANDU_KADER.poskesdes : POSYANDU_KADER.nama_posyandu);
 
   const handleLogout = () => {
-    Alert.alert(
-      'Konfirmasi Keluar',
-      'Apakah Anda yakin ingin keluar dari akun saat ini?',
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: () => {
-            // AppNavigator otomatis kembali ke LoginScreen setelah sesi dihapus.
-            logout();
-          },
-        },
-      ]
-    );
+    showConfirm({
+      title: 'Konfirmasi Keluar',
+      message: 'Apakah Anda yakin ingin keluar dari akun saat ini?',
+      confirmText: 'Ya, Logout',
+      cancelText: 'Batal',
+      destructive: true,
+      icon: 'log-out-outline',
+      onConfirm: async () => {
+        await logout();
+        showToast('Anda telah keluar dari akun.', 'info');
+      },
+    });
   };
 
   return (

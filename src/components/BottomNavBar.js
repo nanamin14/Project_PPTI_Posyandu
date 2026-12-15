@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Alert,
   Platform,
   StyleSheet,
   Text,
@@ -10,6 +9,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { usePosyandu } from '../context/PosyanduContext';
 
 const COLORS = {
   surfaceSubtle: '#F7F9FA',
@@ -24,6 +24,7 @@ const COLORS = {
  */
 export default function BottomNavBar({ activeTab = 'Beranda' }) {
   const navigation = useNavigation();
+  const { showToast } = usePosyandu();
 
   const navigateIfRegistered = (
     routeNames,
@@ -37,7 +38,7 @@ export default function BottomNavBar({ activeTab = 'Beranda' }) {
       navigation.navigate(matched, params);
       return;
     }
-    Alert.alert(fallbackTitle, fallbackMessage);
+    showToast(fallbackMessage, 'info', { title: fallbackTitle });
   };
 
   const handlePressBeranda = () => {

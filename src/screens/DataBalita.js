@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -49,13 +49,30 @@ const COLORS = {
 export default function DataBalita({ navigation }) {
   const { width } = useWindowDimensions();
   const isTablet = width >= 720;
-  const { balitaList, currentUser } = usePosyandu();
+  const {
+    balitaList,
+    posyanduList,
+    currentUser,
+    updateBalita,
+    deleteBalita,
+    showToast,
+    showConfirm,
+  } = usePosyandu();
   const isBidan = currentUser?.role === 'bidan';
   const [searchQuery, setSearchQuery] = useState('');
   const [genderFilter, setGenderFilter] = useState('ALL'); // 'ALL' | 'L' | 'P'
   const [ageFilter, setAgeFilter] = useState('ALL'); // 'ALL' | '0-12' | '13-24' | '25-60'
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [selectedBalita, setSelectedBalita] = useState(null);
+
+  // State Modal Edit Identitas Balita
+  const [editingBalita, setEditingBalita] = useState(null);
+  const [editNama, setEditNama] = useState('');
+  const [editTglLahir, setEditTglLahir] = useState('');
+  const [editGender, setEditGender] = useState('L');
+  const [editOrtu, setEditOrtu] = useState('');
+  const [editPosyandu, setEditPosyandu] = useState('');
+  const [editError, setEditError] = useState('');
 
   const filteredBalita = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -86,7 +103,79 @@ export default function DataBalita({ navigation }) {
         return;
       }
     }
-    Alert.alert(fallbackTitle, fallbackMessage);
+    showToast(fallbackMessage, 'info', { title: fallbackTitle });
+  };
+
+  const handleOpenEdit = (item) => {
+    setSelectedBalita(null);
+    setEditingBalita(item);
+    setEditNama(item.nama_balita || '');
+    setEditTglLahir(item.tanggal_lahir || '');
+    setEditGender(item.jenis_kelamin === 'P' ? 'P' : 'L');
+    setEditOrtu(item.nama_orang_tua || '');
+    setEditPosyandu(item.nama_posyandu || POSYANDU_KADER.banjar);
+    setEditError('');
+  };
+
+  const handleSaveEdit = () => {
+    if (!editingBalita) return;
+    const cleanNama = editNama.trim();
+    const cleanTgl = editTglLahir.trim();
+    const cleanOrtu = editOrtu.trim();
+
+    if (cleanNama.length < 2) {
+      const msg = 'Nama lengkap balita minimal 2 karakter.';
+      setEditError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanTgl)) {
+      const msg = 'Format tanggal lahir harus YYYY-MM-DD (contoh: 2024-05-12).';
+      setEditError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    const parsedDate = new Date(cleanTgl);
+    if (Number.isNaN(parsedDate.getTime())) {
+      const msg = 'Tanggal lahir tidak valid.';
+      setEditError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (cleanOrtu.length < 2) {
+      const msg = 'Nama orang tua / wali minimal 2 karakter.';
+      setEditError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    updateBalita(editingBalita.id_balita, {
+      nama_balita: cleanNama,
+      tanggal_lahir: cleanTgl,
+      jenis_kelamin: editGender,
+      nama_orang_tua: cleanOrtu,
+      ...(isBidan && editPosyandu ? { nama_posyandu: editPosyandu } : {}),
+    });
+
+    setEditingBalita(null);
+    setEditError('');
+    showToast('Informasi balita berhasil diperbarui', 'success');
+  };
+
+  const handleConfirmDelete = (item) => {
+    setSelectedBalita(null);
+    showConfirm({
+      title: 'Hapus Data Balita?',
+      message: `Yakin ingin menghapus data "${item.nama_balita}"? Seluruh riwayat kunjungan dan penimbangan balita ini juga akan dihapus secara permanen.`,
+      confirmText: 'Ya, Hapus',
+      cancelText: 'Batal',
+      destructive: true,
+      icon: 'trash-outline',
+      onConfirm: () => {
+        deleteBalita(item.id_balita);
+        showToast('Data balita berhasil dihapus', 'success');
+      },
+    });
   };
 
   const handleOpenFormPendaftaran = () => {
@@ -308,67 +397,98 @@ export default function DataBalita({ navigation }) {
             {filteredBalita.map((item) => {
               const isMale = item.jenis_kelamin === 'L';
               return (
-                <TouchableOpacity
-                  key={item.id_balita}
-                  style={styles.balitaCard}
-                  onPress={() => setSelectedBalita(item)}
-                  activeOpacity={0.8}
-                >
-                  <View
-                    style={[
-                      styles.balitaAvatar,
-                      isMale
-                        ? styles.balitaAvatarMale
-                        : styles.balitaAvatarFemale,
-                    ]}
+                <View key={item.id_balita} style={styles.balitaCardWrap}>
+                  <TouchableOpacity
+                    style={styles.balitaCardMain}
+                    onPress={() => setSelectedBalita(item)}
+                    activeOpacity={0.8}
                   >
-                    <MaterialCommunityIcons
-                      name="baby-face-outline"
-                      size={22}
-                      color={isMale ? COLORS.primary : COLORS.femaleText}
-                    />
-                  </View>
+                    <View
+                      style={[
+                        styles.balitaAvatar,
+                        isMale
+                          ? styles.balitaAvatarMale
+                          : styles.balitaAvatarFemale,
+                      ]}
+                    >
+                      <MaterialCommunityIcons
+                        name="baby-face-outline"
+                        size={22}
+                        color={isMale ? COLORS.primary : COLORS.femaleText}
+                      />
+                    </View>
 
-                  <View style={styles.balitaInfo}>
-                    <Text style={styles.balitaName} numberOfLines={1}>
-                      {item.nama_balita}
-                    </Text>
-                    <View style={styles.balitaTagRow}>
-                      <View
-                        style={[
-                          styles.jkChip,
-                          isMale ? styles.jkChipMale : styles.jkChipFemale,
-                        ]}
-                      >
-                        <Text
+                    <View style={styles.balitaInfo}>
+                      <Text style={styles.balitaName} numberOfLines={1}>
+                        {item.nama_balita}
+                      </Text>
+                      <View style={styles.balitaTagRow}>
+                        <View
                           style={[
-                            styles.jkChipText,
-                            isMale
-                              ? styles.jkChipTextMale
-                              : styles.jkChipTextFemale,
+                            styles.jkChip,
+                            isMale ? styles.jkChipMale : styles.jkChipFemale,
                           ]}
                         >
-                          {isMale ? 'L' : 'P'}
+                          <Text
+                            style={[
+                              styles.jkChipText,
+                              isMale
+                                ? styles.jkChipTextMale
+                                : styles.jkChipTextFemale,
+                            ]}
+                          >
+                            {isMale ? 'L' : 'P'}
+                          </Text>
+                        </View>
+                        <Text style={styles.balitaAgeText}>
+                          {hitungUmurBulan(item.tanggal_lahir)} bln •{' '}
+                          {formatTanggalLahirDisplay(item.tanggal_lahir)}
                         </Text>
                       </View>
-                      <Text style={styles.balitaAgeText}>
-                        {hitungUmurBulan(item.tanggal_lahir)} bln •{' '}
-                        {formatTanggalLahirDisplay(item.tanggal_lahir)}
+                      <Text style={styles.balitaParentText} numberOfLines={1}>
+                        Ortu: {item.nama_orang_tua} • {item.nama_posyandu}
                       </Text>
                     </View>
-                    <Text style={styles.balitaParentText} numberOfLines={1}>
-                      Ortu: {item.nama_orang_tua}
-                    </Text>
-                  </View>
 
-                  <View style={styles.balitaRight}>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={18}
-                      color={COLORS.textMuted}
-                    />
+                    <View style={styles.balitaRight}>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={18}
+                        color={COLORS.textMuted}
+                      />
+                    </View>
+                  </TouchableOpacity>
+
+                  <View style={styles.cardActionBar}>
+                    <TouchableOpacity
+                      style={styles.cardEditBtn}
+                      onPress={() => handleOpenEdit(item)}
+                      activeOpacity={0.8}
+                      accessibilityLabel={`Edit data ${item.nama_balita}`}
+                    >
+                      <Ionicons
+                        name="create-outline"
+                        size={15}
+                        color={COLORS.primary}
+                      />
+                      <Text style={styles.cardEditBtnText}>Edit Identitas</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.cardDeleteBtn}
+                      onPress={() => handleConfirmDelete(item)}
+                      activeOpacity={0.8}
+                      accessibilityLabel={`Hapus data ${item.nama_balita}`}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={15}
+                        color={COLORS.danger}
+                      />
+                      <Text style={styles.cardDeleteBtnText}>Hapus</Text>
+                    </TouchableOpacity>
                   </View>
-                </TouchableOpacity>
+                </View>
               );
             })}
 
@@ -571,9 +691,197 @@ export default function DataBalita({ navigation }) {
                 </TouchableOpacity>
               </View>
               )}
+              <View style={styles.modalBtnRow}>
+                <TouchableOpacity
+                  style={styles.modalEditActionBtn}
+                  onPress={() => handleOpenEdit(selectedBalita)}
+                >
+                  <Ionicons
+                    name="create-outline"
+                    size={16}
+                    color={COLORS.primary}
+                  />
+                  <Text style={styles.modalGhostBtnText}>Edit Identitas</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.modalDeleteActionBtn}
+                  onPress={() => handleConfirmDelete(selectedBalita)}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={16}
+                    color={COLORS.danger}
+                  />
+                  <Text style={styles.modalDeleteActionText}>Hapus</Text>
+                </TouchableOpacity>
+              </View>
             </Pressable>
           )}
         </Pressable>
+      </Modal>
+
+      {/* Modal Edit Identitas Balita */}
+      <Modal
+        visible={Boolean(editingBalita)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingBalita(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Pressable
+            style={styles.modalBackdropInner}
+            onPress={() => setEditingBalita(null)}
+          >
+            <Pressable style={styles.editModalCard} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Edit Identitas Balita</Text>
+                <TouchableOpacity onPress={() => setEditingBalita(null)}>
+                  <Ionicons
+                    name="close"
+                    size={22}
+                    color={COLORS.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                <Text style={styles.editFieldLabel}>Nama Lengkap Balita *</Text>
+                <TextInput
+                  style={styles.editInput}
+                  value={editNama}
+                  onChangeText={(val) => {
+                    setEditNama(val);
+                    setEditError('');
+                  }}
+                  placeholder="Contoh: Ni Putu Ayu Lestari"
+                  placeholderTextColor={COLORS.textMuted}
+                />
+
+                <Text style={styles.editFieldLabel}>
+                  Tanggal Lahir (YYYY-MM-DD) *
+                </Text>
+                <TextInput
+                  style={styles.editInput}
+                  value={editTglLahir}
+                  onChangeText={(val) => {
+                    setEditTglLahir(val);
+                    setEditError('');
+                  }}
+                  placeholder="2024-05-12"
+                  placeholderTextColor={COLORS.textMuted}
+                />
+
+                <Text style={styles.editFieldLabel}>Jenis Kelamin *</Text>
+                <View style={styles.genderSelectRow}>
+                  {[
+                    { key: 'L', label: 'Laki-laki (L)' },
+                    { key: 'P', label: 'Perempuan (P)' },
+                  ].map((opt) => {
+                    const active = editGender === opt.key;
+                    return (
+                      <TouchableOpacity
+                        key={opt.key}
+                        style={[
+                          styles.genderSelectBtn,
+                          active && styles.genderSelectBtnActive,
+                        ]}
+                        onPress={() => setEditGender(opt.key)}
+                        activeOpacity={0.85}
+                      >
+                        <Text
+                          style={[
+                            styles.genderSelectText,
+                            active && styles.genderSelectTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.editFieldLabel}>
+                  Nama Orang Tua / Wali *
+                </Text>
+                <TextInput
+                  style={styles.editInput}
+                  value={editOrtu}
+                  onChangeText={(val) => {
+                    setEditOrtu(val);
+                    setEditError('');
+                  }}
+                  placeholder="Contoh: Ni Luh Sari"
+                  placeholderTextColor={COLORS.textMuted}
+                />
+
+                <Text style={styles.editFieldLabel}>Posyandu Terdaftar</Text>
+                {isBidan ? (
+                  <View style={styles.filterChipsRow}>
+                    {posyanduList.map((pos) => {
+                      const active = editPosyandu === pos.banjar;
+                      return (
+                        <TouchableOpacity
+                          key={pos.id_posyandu}
+                          style={[
+                            styles.filterChip,
+                            active && styles.filterChipActive,
+                          ]}
+                          onPress={() => setEditPosyandu(pos.banjar)}
+                        >
+                          <Text
+                            style={[
+                              styles.filterChipText,
+                              active && styles.filterChipTextActive,
+                            ]}
+                          >
+                            {pos.banjar}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <View style={styles.lockedField}>
+                    <Text style={styles.lockedFieldText}>{editPosyandu}</Text>
+                    <Ionicons
+                      name="lock-closed-outline"
+                      size={16}
+                      color={COLORS.textMuted}
+                    />
+                  </View>
+                )}
+
+                {editError ? (
+                  <Text style={styles.editErrorText}>{editError}</Text>
+                ) : null}
+
+                <View style={styles.modalBtnRow}>
+                  <TouchableOpacity
+                    style={styles.modalGhostBtn}
+                    onPress={() => setEditingBalita(null)}
+                  >
+                    <Text style={styles.modalGhostBtnText}>Batal</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.modalPrimaryBtn}
+                    onPress={handleSaveEdit}
+                  >
+                    <Text style={styles.modalPrimaryBtnText}>
+                      Simpan Perubahan
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
     </SafeAreaView>
@@ -1344,5 +1652,122 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  balitaCardWrap: {
+    backgroundColor: COLORS.background,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    overflow: 'hidden',
+    ...CARD_SHADOW,
+  },
+  balitaCardMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    gap: 12,
+  },
+  cardActionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: COLORS.surfaceSubtle,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.borderSubtle,
+  },
+  cardEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: COLORS.mintLight,
+  },
+  cardEditBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  cardDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: COLORS.dangerSoft,
+  },
+  cardDeleteBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.danger,
+  },
+  modalEditActionBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: COLORS.mintLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  modalDeleteActionBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: COLORS.dangerSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  modalDeleteActionText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.danger,
+  },
+  modalBackdropInner: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  editModalCard: {
+    width: '100%',
+    maxWidth: 460,
+    maxHeight: '85%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 20,
+    gap: 10,
+  },
+  editFieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  editInput: {
+    height: 46,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    backgroundColor: COLORS.surfaceSubtle,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    color: COLORS.textPrimary,
+  },
+  editErrorText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: COLORS.danger,
+    marginTop: 10,
   },
 });

@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -132,6 +131,8 @@ export default function DashboardBidan({ navigation }) {
     laporanList,
     validasiLaporan,
     tambahPosyandu,
+    showToast,
+    showConfirm,
   } = usePosyandu();
   const { width } = useWindowDimensions();
 
@@ -187,13 +188,19 @@ export default function DashboardBidan({ navigation }) {
     try {
       await Share.share({ message: summaryText });
     } catch {
-      Alert.alert('Export Rekapitulasi', summaryText);
+      showConfirm({
+        title: 'Ringkasan Rekapitulasi',
+        message: summaryText,
+        confirmText: 'Tutup',
+        hideCancel: true,
+        icon: 'document-text-outline',
+      });
     }
   };
 
   const handleAddPosyandu = () => {
     if (!newPosyanduName.trim() || !newBanjar.trim()) {
-      Alert.alert('Validasi', 'Nama posyandu dan nama banjar wajib diisi.');
+      showToast('Nama posyandu dan nama banjar wajib diisi.', 'error');
       return;
     }
     tambahPosyandu({
@@ -205,7 +212,7 @@ export default function DashboardBidan({ navigation }) {
     setNewBanjar('');
     setNewJadwal('');
     setPosyanduModalOpen(false);
-    Alert.alert('Berhasil', 'Unit Posyandu baru berhasil didaftarkan.');
+    showToast('Unit Posyandu baru berhasil didaftarkan!', 'success');
   };
 
   const metricCards = [
@@ -292,9 +299,10 @@ export default function DashboardBidan({ navigation }) {
               <TouchableOpacity
                 style={styles.primaryHeroBtn}
                 onPress={() =>
-                  Alert.alert(
-                    'Data Diperbarui',
-                    `Sinkronisasi selesai (${balitaList.length} balita, ${laporanList.length} laporan).`
+                  showToast(
+                    `Sinkronisasi selesai (${balitaList.length} balita, ${laporanList.length} laporan).`,
+                    'info',
+                    { title: 'Data Diperbarui' }
                   )
                 }
                 activeOpacity={0.85}
@@ -478,9 +486,10 @@ export default function DashboardBidan({ navigation }) {
                         style={styles.validateChipBtn}
                         onPress={() => {
                           validasiLaporan(lap.id_laporan, 'Tervalidasi');
-                          Alert.alert(
-                            'Laporan Tervalidasi',
-                            `Laporan ${lap.banjar} (${lap.bulan} ${lap.tahun}) telah disetujui.`
+                          showToast(
+                            `Laporan ${lap.banjar} (${lap.bulan} ${lap.tahun}) telah disetujui.`,
+                            'success',
+                            { title: 'Laporan Tervalidasi' }
                           );
                         }}
                       >

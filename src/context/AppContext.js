@@ -1,12 +1,17 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as api from '../services/api';
+import ToastBanner from '../components/ToastBanner';
+import ConfirmModal from '../components/ConfirmModal';
 import {
   INITIAL_BALITA_LIST,
   INITIAL_POSYANDU_LIST,
@@ -32,6 +37,54 @@ export function AppProvider({ children }) {
   const [balitaList, setBalitaList] = useState(INITIAL_BALITA_LIST);
   const [kunjunganList, setKunjunganList] = useState(SEED_KUNJUNGAN);
   const [laporanStatusMap, setLaporanStatusMap] = useState({});
+  const [toast, setToast] = useState(null);
+  const [confirmConfig, setConfirmConfig] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const hideToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback(
+    (message, type = 'success', options = {}) => {
+      if (!message) return;
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      const duration = options.duration ?? 3400;
+      setToast({
+        id: Date.now(),
+        message,
+        type,
+        title: options.title || '',
+      });
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, duration);
+    },
+    []
+  );
+
+  const hideConfirm = useCallback(() => {
+    setConfirmConfig(null);
+  }, []);
+
+  const showConfirm = useCallback((config) => {
+    setConfirmConfig(config);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // ---------------------------------------------------------------------
   // Hydrate: pulihkan sesi + data dari AsyncStorage / server saat aplikasi dibuka
@@ -104,7 +157,22 @@ export function AppProvider({ children }) {
 
   const logout = async () => {
     setCurrentUser(null);
-    await AsyncStorage.removeItem(SESSION_KEY);
+    try {
+      await AsyncStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Abaikan error penyimpanan, sesi memori sudah dikosongkan
+    }
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      window.localStorage
+    ) {
+      try {
+        window.localStorage.removeItem(SESSION_KEY);
+      } catch {
+        // Abaikan jika localStorage dibatasi browser
+      }
+    }
   };
 
   // ---------------------------------------------------------------------
@@ -203,6 +271,81 @@ export function AppProvider({ children }) {
     setBalitaList((prev) => [newBalita, ...prev]);
     api.createBalita(newBalita).catch(() => {});
     return newBalita;
+  };
+
+  const updateBalita = (id, updatedData) => {
+    const cleanPatch = {
+      ...(updatedData.nama_balita !== undefined
+        ? { nama_balita: updatedData.nama_balita.trim() }
+        : {}),
+      ...(updatedData.tanggal_lahir !== undefined
+        ? { tanggal_lahir: updatedData.tanggal_lahir.trim() }
+        : {}),
+      ...(updatedData.jenis_kelamin !== undefined
+        ? { jenis_kelamin: updatedData.jenis_kelamin }
+        : {}),
+      ...(updatedData.nama_orang_tua !== undefined
+        ? { nama_orang_tua: updatedData.nama_orang_tua.trim() }
+        : {}),
+    };
+
+    if (updatedData.nama_posyandu) {
+      const unit = posyanduList.find(
+        (p) =>
+          p.banjar === updatedData.nama_posyandu ||
+          p.nama_posyandu === updatedData.nama_posyandu
+      );
+      if (unit) {
+        cleanPatch.id_posyandu = unit.id_posyandu;
+        cleanPatch.nama_posyandu = unit.banjar;
+      } else {
+        cleanPatch.nama_posyandu = updatedData.nama_posyandu.trim();
+      }
+    }
+
+    let updatedRecord = null;
+    setBalitaList((prev) =>
+      prev.map((item) => {
+        if (String(item.id_balita) === String(id)) {
+          updatedRecord = { ...item, ...cleanPatch };
+          return updatedRecord;
+        }
+        return item;
+      })
+    );
+
+    // Sinkronkan identitas balita di riwayat kunjungan agar Beranda/Grafik/Laporan ikut terbarui
+    setKunjunganList((prev) =>
+      prev.map((k) =>
+        String(k.id_balita) === String(id)
+          ? {
+              ...k,
+              ...(cleanPatch.nama_balita
+                ? { nama_balita: cleanPatch.nama_balita }
+                : {}),
+              ...(cleanPatch.nama_orang_tua
+                ? { nama_orang_tua: cleanPatch.nama_orang_tua }
+                : {}),
+              ...(cleanPatch.jenis_kelamin
+                ? { jenis_kelamin: cleanPatch.jenis_kelamin }
+                : {}),
+            }
+          : k
+      )
+    );
+
+    api.updateBalita(id, cleanPatch).catch(() => {});
+    return updatedRecord;
+  };
+
+  const deleteBalita = (id) => {
+    setBalitaList((prev) =>
+      prev.filter((item) => String(item.id_balita) !== String(id))
+    );
+    setKunjunganList((prev) =>
+      prev.filter((k) => String(k.id_balita) !== String(id))
+    );
+    api.deleteBalita(id).catch(() => {});
   };
 
   const tambahKunjungan = ({
@@ -325,15 +468,27 @@ export function AppProvider({ children }) {
     tambahPosyandu,
     balitaList,
     tambahBalita,
+    updateBalita,
+    deleteBalita,
     kunjunganList,
     kunjunganHariIni,
     riwayatKmsByBalita,
     tambahKunjungan,
     laporanList,
     validasiLaporan,
+    showToast,
+    hideToast,
+    showConfirm,
+    hideConfirm,
   };
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <ToastBanner toast={toast} onDismiss={hideToast} />
+      <ConfirmModal config={confirmConfig} onClose={hideConfirm} />
+    </AppContext.Provider>
+  );
 }
 
 export function useApp() {

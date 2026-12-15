@@ -137,6 +137,11 @@ const supabase = {
       headers: supabase.headers(),
       body: JSON.stringify(body),
     }),
+  remove: (table, match) =>
+    http(supabase.url(table, `?${match}`), {
+      method: 'DELETE',
+      headers: supabase.headers(),
+    }),
 };
 
 const rest = {
@@ -216,6 +221,73 @@ export async function createBalita(balita) {
     }
   }
   return balita;
+}
+
+export async function updateBalita(id, updatedData) {
+  const list = await readLocal(KEYS.balita, INITIAL_BALITA_LIST);
+  let updatedItem = null;
+  const nextList = list.map((b) => {
+    if (String(b.id_balita) === String(id)) {
+      updatedItem = { ...b, ...updatedData };
+      return updatedItem;
+    }
+    return b;
+  });
+  await writeLocal(KEYS.balita, nextList);
+
+  // Sinkronkan identitas balita pada riwayat kunjungan tersimpan
+  if (updatedItem) {
+    const visits = await readLocal(KEYS.kunjungan, SEED_KUNJUNGAN);
+    const syncedVisits = visits.map((k) =>
+      String(k.id_balita) === String(id)
+        ? {
+            ...k,
+            nama_balita: updatedItem.nama_balita,
+            nama_orang_tua: updatedItem.nama_orang_tua,
+            jenis_kelamin: updatedItem.jenis_kelamin,
+          }
+        : k
+    );
+    await writeLocal(KEYS.kunjungan, syncedVisits);
+  }
+
+  if (getApiMode() !== 'local') {
+    try {
+      if (getApiMode() === 'supabase') {
+        await supabase.update('balita', `id_balita=eq.${id}`, updatedData);
+      } else {
+        await rest.call('balita.php', 'PUT', { id_balita: id, ...updatedData });
+      }
+    } catch (error) {
+      console.warn('[api] updateBalita online gagal:', error.message);
+    }
+  }
+  return updatedItem;
+}
+
+export async function deleteBalita(id) {
+  const list = await readLocal(KEYS.balita, INITIAL_BALITA_LIST);
+  const nextList = list.filter((b) => String(b.id_balita) !== String(id));
+  await writeLocal(KEYS.balita, nextList);
+
+  // Hapus seluruh riwayat kunjungan terkait balita ini agar tidak menyisakan data yatim
+  const visits = await readLocal(KEYS.kunjungan, SEED_KUNJUNGAN);
+  const nextVisits = visits.filter((k) => String(k.id_balita) !== String(id));
+  await writeLocal(KEYS.kunjungan, nextVisits);
+
+  if (getApiMode() !== 'local') {
+    try {
+      if (getApiMode() === 'supabase') {
+        await supabase.remove('kunjungan', `id_balita=eq.${id}`);
+        await supabase.remove('balita', `id_balita=eq.${id}`);
+      } else {
+        await rest.call(`balita.php?id_balita=${encodeURIComponent(id)}`, 'DELETE');
+      }
+    } catch (error) {
+      console.warn('[api] deleteBalita online gagal:', error.message);
+    }
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -65,7 +64,7 @@ export default function PencatatanKunjungan({ navigation, route }) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 350;
   const isTablet = width >= 720;
-  const { balitaList, tambahKunjungan } = usePosyandu();
+  const { balitaList, tambahKunjungan, showToast } = usePosyandu();
   const initialBalita = route?.params?.balita || null;
 
   const [searchQuery, setSearchQuery] = useState(
@@ -163,7 +162,13 @@ export default function PencatatanKunjungan({ navigation, route }) {
   };
 
   const handleSimpan = () => {
-    if (!validate()) return;
+    if (!validate()) {
+      showToast(
+        'Periksa kembali data balita dan hasil pengukuran yang wajib diisi.',
+        'error'
+      );
+      return;
+    }
 
     const saved = tambahKunjungan({
       balita: selectedBalita,
@@ -177,27 +182,18 @@ export default function PencatatanKunjungan({ navigation, route }) {
       rujuk_meja_5: rujukMeja5,
     });
 
-    Alert.alert(
-      'Kunjungan Tersimpan',
+    const notifText =
       statusHadir === 1
-        ? `Data kunjungan ${saved.nama_balita} (BB ${saved.berat_badan} kg, TB ${saved.tinggi_badan} cm) berhasil dicatat.`
-        : `Status ketidakhadiran ${saved.nama_balita} berhasil dicatat.`,
-      [
-        ...(statusHadir === 1
-          ? [
-              {
-                text: 'Lihat Grafik KMS',
-                onPress: () =>
-                  navigation.replace('GrafikKMS', { balita: selectedBalita }),
-              },
-            ]
-          : []),
-        {
-          text: 'Kembali ke Beranda',
-          onPress: () => navigation.navigate('Beranda'),
-        },
-      ]
-    );
+        ? `Data kunjungan ${saved.nama_balita} berhasil disimpan!`
+        : `Status ketidakhadiran ${saved.nama_balita} berhasil disimpan!`;
+
+    showToast(notifText, 'success');
+
+    if (statusHadir === 1) {
+      navigation.replace('GrafikKMS', { balita: selectedBalita });
+    } else {
+      navigation.navigate('Beranda');
+    }
   };
 
   const errorKeys = Object.keys(errors);

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -398,7 +397,7 @@ export default function GrafikKMS({ navigation, route }) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 360;
   const isTablet = width >= 720;
-  const { balitaList, riwayatKmsByBalita } = usePosyandu();
+  const { balitaList, riwayatKmsByBalita, showConfirm } = usePosyandu();
   const paramBalita = route?.params?.balita || null;
 
   const [selectedBalitaId, setSelectedBalitaId] = useState(
@@ -630,10 +629,14 @@ export default function GrafikKMS({ navigation, route }) {
               <Text style={styles.chartTitle}>{metricConfig.chartTitle}</Text>
               <TouchableOpacity
                 onPress={() =>
-                  Alert.alert(
-                    'Panduan Kurva KMS',
-                    'Pita hijau menandakan pertumbuhan sesuai jalur normal Kemenkes RI. Pita kuning/oranye menandakan perlu pemantauan berkala dan edukasi gizi di Meja 4 / Meja 5.'
-                  )
+                  showConfirm({
+                    title: 'Panduan Kurva KMS',
+                    message:
+                      'Pita hijau menandakan pertumbuhan sesuai jalur normal Kemenkes RI. Pita kuning/oranye menandakan perlu pemantauan berkala dan edukasi gizi di Meja 4 / Meja 5. Garis merah putus-putus menandakan batas BGM.',
+                    confirmText: 'Mengerti',
+                    hideCancel: true,
+                    icon: 'information-circle-outline',
+                  })
                 }
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >

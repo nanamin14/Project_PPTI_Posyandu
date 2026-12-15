@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -68,7 +67,7 @@ export function BidanHeader({
   unreadCount = 1,
 }) {
   const navigation = useNavigation();
-  const { currentUser, logout } = usePosyandu();
+  const { currentUser, logout, showConfirm, showToast } = usePosyandu();
   const { width } = useWindowDimensions();
   const isCompact = width < 380;
   const isTablet = width >= 768;
@@ -83,16 +82,18 @@ export function BidanHeader({
 
   const handleLogout = () => {
     setDrawerOpen(false);
-    Alert.alert('Keluar Akun', 'Yakin ingin keluar dari sesi Bidan Desa?', [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Keluar',
-        style: 'destructive',
-        onPress: () => {
-          logout();
-        },
+    showConfirm({
+      title: 'Keluar Akun',
+      message: 'Yakin ingin keluar dari sesi Bidan Desa?',
+      confirmText: 'Ya, Keluar',
+      cancelText: 'Batal',
+      destructive: true,
+      icon: 'log-out-outline',
+      onConfirm: async () => {
+        await logout();
+        showToast('Anda telah keluar dari akun.', 'info');
       },
-    ]);
+    });
   };
 
   return (
